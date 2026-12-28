@@ -6,7 +6,7 @@ resolver = "2"
 name = "caius-local-android"
 version = "0.1.0"
 edition = "2021"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 publish = false
 description = "The full Caius assistant running on an Android device itself (not remote access)"
 

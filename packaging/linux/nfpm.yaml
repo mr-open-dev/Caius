@@ -8,7 +8,7 @@ priority: optional
 maintainer: Caius <caius@users.noreply.github.com>
 description: One assistant for chat and code that runs on your own computer.
 homepage: https://github.com/${REPO}
-license: MIT OR Apache-2.0
+license: MIT
 contents:
   - { src: "stage/caius", dst: /usr/bin/caius }
   - { src: "stage/caiusd", dst: /usr/bin/caiusd }

@@ -1,16 +1,44 @@
 {
   "name": "caius-code",
   "version": "0.0.0",
-  "description": "One assistant for chat and code, on your own computer (terminal version).",
-  "license": "MIT OR Apache-2.0",
-  "bin": { "caius": "bin/caius.js" },
-  "files": ["bin"],
-  "engines": { "node": ">=18" },
-  "repository": "https://github.com/mr-open-dev/Caius",
+  "description": "One assistant for chat and code, on your own computer. Runs locally, with any model.",
+  "license": "MIT",
+  "bin": {
+    "caius": "bin/caius.js"
+  },
+  "files": [
+    "bin",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mr-open-dev/Caius.git",
+    "directory": "npm/caius-code"
+  },
   "optionalDependencies": {
     "caius-code-linux-x64": "0.0.0",
     "caius-code-linux-arm64": "0.0.0",
     "caius-code-windows-x64": "0.0.0",
     "caius-code-windows-arm64": "0.0.0"
+  },
+  "keywords": [
+    "ai",
+    "assistant",
+    "agent",
+    "coding-agent",
+    "cli",
+    "terminal",
+    "llm",
+    "rust",
+    "local-first",
+    "privacy"
+  ],
+  "homepage": "https://github.com/mr-open-dev/Caius#readme",
+  "bugs": {
+    "url": "https://github.com/mr-open-dev/Caius/issues"
   }
 }

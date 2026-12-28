@@ -35,7 +35,7 @@ pack() { # package-name archive os cpu-list binary-file
   "name": "$name",
   "version": "$version",
   "description": "The caius program for this system. Used by caius-code.",
-  "license": "MIT OR Apache-2.0",
+  "license": "MIT",
   "os": ["$os"],
   "cpu": [$cpu],
   "files": ["bin"],

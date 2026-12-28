@@ -177,4 +177,4 @@ By default iroh's public relays help devices find each other. They cannot read t
 
 ## License
 
-MIT or Apache-2.0, your choice. This is a placeholder until the owner decides (spec section 32).
+MIT. See [LICENSE](../LICENSE).

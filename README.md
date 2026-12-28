@@ -246,7 +246,7 @@ caius --continue                    # resume the last chat
 caius --help                        # everything else, and the exit codes
 ```
 
-In the terminal view, `/help` lists the commands.
+In the terminal view, `/help` lists the commands. Every command below also works there with a slash, for example `/provider add ...`, `/mcp add --url URL`, `/skill ...` or `/doctor`.
 
 | Command | What it does |
 |---|---|

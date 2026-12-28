@@ -21,6 +21,30 @@ const CONNECT: &str = "Connect a model. Run this in another terminal, then type 
   caius provider add claude --kind anthropic --url https://api.anthropic.com --model MODEL --key-env ANTHROPIC_API_KEY\n\
 A key is never typed into a file: export the variable first (for example export ANTHROPIC_API_KEY=...).";
 
+/// Commands that run the same subcommand of `caius`, so the terminal view accepts what the README lists.
+const CLI_COMMANDS: &[&str] = &[
+    "/provider", "/mcp", "/skill", "/doctor", "/stop", "/device", "/remote", "/project", "/routine", "/session",
+    "/artifact", "/export", "/decision",
+];
+
+/// Runs `caius` with these arguments and returns what it printed. No shell, and no input, so it cannot wait for a prompt.
+async fn run_cli(args: Vec<String>) -> String {
+    let out = tokio::task::spawn_blocking(move || {
+        let exe = std::env::current_exe()?;
+        std::process::Command::new(exe).args(&args).stdin(std::process::Stdio::null()).output()
+    })
+    .await;
+    match out {
+        Ok(Ok(o)) => {
+            let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            let t = clean(text.trim());
+            if t.is_empty() { "Done.".into() } else { t }
+        }
+        Ok(Err(e)) => format!("Could not run caius: {e}"),
+        Err(e) => format!("Could not run caius: {e}"),
+    }
+}
+
 const INTRO: &[&str] = &[
     "       ()",
     "      (  )",
@@ -36,6 +60,8 @@ const HELP: &str = "\
 /diff         show what changed            /undo [FILE]  put files back
 /model P M    provider and model           /mode         new session, chat or code
 /connect      how to add a model
+/provider, /mcp, /skill, /doctor, /stop, /device, /remote, /project, /routine, /session, /artifact, /export, /decision
+                same as the caius command, e.g. /mcp add --url URL
 /level L      ask, auto or full            /permissions  show level and rules
 /trust        trust this folder            /fork         branch this session
 /bg           leave it running, start new  /sessions     list sessions
@@ -430,6 +456,12 @@ impl App {
                     }
                 }
                 self.items.push(Item::Report(text));
+            }
+            _ if CLI_COMMANDS.contains(&cmd) => {
+                let mut args = vec![cmd[1..].to_string()];
+                args.extend(arg.split_whitespace().map(String::from));
+                let out = run_cli(args).await;
+                self.items.push(Item::Report(out));
             }
             _ => self.note(format!("There is no command {cmd}. Type /help for the list.")),
         }

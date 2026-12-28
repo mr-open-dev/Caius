@@ -16,11 +16,26 @@ use serde_json::Value;
 use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthChar;
 
+const CONNECT: &str = "Connect a model. Run this in another terminal, then type caius stop here:\n\
+  caius provider add local --kind ollama --url http://127.0.0.1:11434 --model MODEL\n\
+  caius provider add claude --kind anthropic --url https://api.anthropic.com --model MODEL --key-env ANTHROPIC_API_KEY\n\
+A key is never typed into a file: export the variable first (for example export ANTHROPIC_API_KEY=...).";
+
+const INTRO: &[&str] = &[
+    "       ()",
+    "      (  )",
+    "     (    )   C a i u s",
+    "     (    )   one assistant for",
+    "      (__)    chat and code, on",
+    "              your own computer.",
+];
+
 const HELP: &str = "\
 /plan TEXT    investigate and plan, change nothing
 /attach FILE  add an image or text file     /edit TEXT    replace your last message in a new branch
 /diff         show what changed            /undo [FILE]  put files back
 /model P M    provider and model           /mode         new session, chat or code
+/connect      how to add a model
 /level L      ask, auto or full            /permissions  show level and rules
 /trust        trust this folder            /fork         branch this session
 /bg           leave it running, start new  /sessions     list sessions
@@ -404,6 +419,18 @@ impl App {
                     self.items.push(Item::Report(usage(&v)));
                 }
             }
+            "/connect" => {
+                let mut text = String::from(CONNECT);
+                if let Some(v) = self.ask(M::ProviderList).await {
+                    let names: Vec<&str> = v["providers"].as_array().into_iter().flatten().filter_map(|p| p["name"].as_str()).collect();
+                    if names.is_empty() {
+                        text.push_str("\nNo model is added yet.");
+                    } else {
+                        text.push_str(&format!("\nAdded now: {}. Use one with /model PROVIDER MODEL.", names.join(", ")));
+                    }
+                }
+                self.items.push(Item::Report(text));
+            }
             _ => self.note(format!("There is no command {cmd}. Type /help for the list.")),
         }
     }
@@ -566,6 +593,10 @@ impl App {
             }
         };
         if self.items.is_empty() {
+            let title = Style::new().bold();
+            for l in INTRO {
+                push(l, "  ", "  ", title);
+            }
             let place =
                 if self.cwd.is_empty() { "Conversation only.".into() } else { format!("Working in {}", self.cwd) };
             push(&format!("{place}\nAsk something, or type /help."), "  ", "  ", dim);

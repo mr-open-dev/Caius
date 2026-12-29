@@ -2,10 +2,10 @@
 #![forbid(unsafe_code)]
 
 pub mod apps;
+mod auto_handoff;
 mod calls;
 mod own;
 mod prompt;
-mod auto_handoff;
 mod run;
 
 use caius_config::{Config, Loaded, Paths};

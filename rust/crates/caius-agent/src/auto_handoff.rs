@@ -33,7 +33,10 @@ fn ledger(msgs: &[Message], plan: Option<&Plan>, evidence: &[EvidenceItem]) -> L
                             let exit = seen.and_then(|e| e.exit_code).or((!is_error).then_some(0));
                             l.note(Event::Command { line, exit, summary: seen.map_or(first, |e| e.summary.clone()) });
                         }
-                        (_, true) => l.note(Event::Failed { what: format!("{name} {}", arg("path")).trim().into(), error: first }),
+                        (_, true) => l.note(Event::Failed {
+                            what: format!("{name} {}", arg("path")).trim().into(),
+                            error: first,
+                        }),
                         _ => {}
                     }
                 }
@@ -78,6 +81,7 @@ impl Run {
         let map = lock(&self.live.mapper).update(&name, &caius_map::read_folder(root));
         caius_map::write_files(root, &map, 4000).map_err(StoreError::from)?;
         let doc = l.document(&place, why);
-        Ok(caius_handoff::save(root, &doc, &self.session.id, &now.strftime("%Y%m%d-%H%M%S").to_string()).map_err(StoreError::from)?)
+        Ok(caius_handoff::save(root, &doc, &self.session.id, &now.strftime("%Y%m%d-%H%M%S").to_string())
+            .map_err(StoreError::from)?)
     }
 }

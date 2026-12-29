@@ -841,7 +841,9 @@ dependencies = [
  "blake3",
  "caius-composio",
  "caius-config",
+ "caius-handoff",
  "caius-index",
+ "caius-map",
  "caius-mcp",
  "caius-memory",
  "caius-policy",
@@ -977,6 +979,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "caius-handoff"
+version = "0.1.1"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "caius-index"
 version = "0.1.1"
 dependencies = [
@@ -999,6 +1008,15 @@ version = "0.1.1"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
+]
+
+[[package]]
+name = "caius-map"
+version = "0.1.1"
+dependencies = [
+ "ignore",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

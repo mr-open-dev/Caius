@@ -567,10 +567,14 @@ async fn a_limit_leaves_a_handoff_without_asking_the_model() {
 
 #[tokio::test]
 async fn a_used_up_plan_leaves_a_handoff_too() {
-    let gone = || Step::Fail(ProviderError::RateLimited { retry_after: Some(7200), message: "usage limit reached".into() });
+    let gone =
+        || Step::Fail(ProviderError::RateLimited { retry_after: Some(7200), message: "usage limit reached".into() });
     let mut t = setup(vec![read("a.rs"), edit("a.rs", "add", "sum"), gone(), gone()]);
     t.send("Rename add to sum");
     t.finish(true).await;
     let doc = t.file("HANDOFF.md");
-    assert!(doc.contains("usage limit reached") && doc.contains("about 2 hours") && doc.contains("`a.rs` (edited)"), "{doc}");
+    assert!(
+        doc.contains("usage limit reached") && doc.contains("about 2 hours") && doc.contains("`a.rs` (edited)"),
+        "{doc}"
+    );
 }

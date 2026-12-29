@@ -49,6 +49,21 @@ def timed(cmd, env, cwd, stdin_null=True):
     return elapsed, proc
 
 
+def stop_daemon(caius, env, cwd):
+    """Stops the Caius background daemon and waits until it is really gone.
+
+    `caius stop` can return while the old daemon still holds its socket, so the next cold start
+    would fail. Waiting for "not running" makes every cold start start from nothing.
+    """
+    for _ in range(100):
+        p = subprocess.run([caius, "stop"], env=env, cwd=cwd, capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL)
+        if "not running" in p.stdout:
+            return
+        time.sleep(0.1)
+    sys.exit("the Caius daemon did not stop")
+
+
 def requests_logged(log):
     return sum(1 for line in log.read_text().splitlines() if line.startswith("POST")) if log.exists() else 0
 
@@ -108,7 +123,7 @@ def main():
         timed([args.caius, "--version"], caius_env, folder)
         timed([args.claude, "--version"], claude_env, folder)
         timed(caius_reply, caius_env, folder)
-        subprocess.run([args.caius, "stop"], env=caius_env, cwd=folder, capture_output=True, stdin=subprocess.DEVNULL)
+        stop_daemon(args.caius, caius_env, folder)
 
         for _ in range(args.runs):
             e, p = timed([args.caius, "--version"], caius_env, folder)
@@ -120,7 +135,7 @@ def main():
                 sys.exit("claude --version failed")
             results["claude startup"].append(e)
 
-            subprocess.run([args.caius, "stop"], env=caius_env, cwd=folder, capture_output=True, stdin=subprocess.DEVNULL)
+            stop_daemon(args.caius, caius_env, folder)
             before = requests_logged(log)
             e, p = timed(caius_reply, caius_env, folder)
             check_reply("caius reply cold", e, p, before)
@@ -133,7 +148,7 @@ def main():
             e, p = timed(caius_reply, caius_env, folder)
             check_reply("caius reply warm", e, p, before)
 
-        subprocess.run([args.caius, "stop"], env=caius_env, cwd=folder, capture_output=True, stdin=subprocess.DEVNULL)
+        stop_daemon(args.caius, caius_env, folder)
 
         rows = []
         for name, values in results.items():

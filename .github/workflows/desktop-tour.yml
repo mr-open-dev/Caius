@@ -1,6 +1,6 @@
 name: Desktop app tour (screen recording)
 
-# Builds the Linux desktop app, runs it on a virtual screen, records the screen,
+# Builds the Linux desktop app, runs it on a virtual screen, records the screen (opens Plugins too),
 # and saves screenshots. Start it by hand: Actions → Desktop app tour → Run workflow.
 on:
   workflow_dispatch:

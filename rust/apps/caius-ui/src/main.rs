@@ -734,8 +734,7 @@ fn Root() -> impl IntoView {
                 Page::Wellbeing => view! { <settings::Wellbeing/> }.into_any(),
                 Page::Code => view! { <settings::Code/> }.into_any(),
                 Page::Projects => view! { <projects::Projects/> }.into_any(),
-                Page::Plugins if bridge::web() => view! { <connect::Plugins/> }.into_any(),
-                Page::Plugins => view! { <plugins::Plugins/> }.into_any(),
+                Page::Plugins => view! { <connect::Plugins/> }.into_any(),
                 p => view! { <pages::Data page=p/> }.into_any(),
             }}
             <Show when=move || app.menu.get() == Menu::Search><shell::Search/></Show>

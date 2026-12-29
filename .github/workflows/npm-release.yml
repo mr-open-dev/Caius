@@ -56,7 +56,7 @@ jobs:
               return 0
             fi
             for attempt in 1 2 3; do
-              if (cd "$1" && npm publish --access public); then
+              if (cd "$1" && npm publish --access public > "$RUNNER_TEMP/publish.log" 2>&1); then
                 echo "published $name@$version"
                 return 0
               fi
@@ -64,10 +64,16 @@ jobs:
               sleep 20
             done
             echo "::error::could not publish $name@$version"
+            python3 scripts/bench/annotate_log.py "npm publish failed: $name" "$RUNNER_TEMP/publish.log" 40
             return 1
           }
+          failed=0
           for d in npm/out/caius-code-*/; do
-            publish "${d%/}"
+            publish "${d%/}" || failed=1
           done
-          publish npm/out/caius-code
+          publish npm/out/caius-code || failed=1
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::Some packages were not published. See the errors above."
+            exit 1
+          fi
           echo "all published"

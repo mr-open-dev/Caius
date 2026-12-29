@@ -60,6 +60,9 @@ jobs:
           nproc
           grep -m1 'model name' /proc/cpuinfo || true
 
+      - name: Measure once without fast-anything (checks the benchmark itself)
+        run: python3 scripts/bench/measure.py --caius "$PWD/rust/target/release/caius" --claude "$(command -v claude)" --runs 3 --out bench-check > bench-check.txt 2>&1 || { tail -n 40 bench-check.txt | sed 's/^/::error::/'; exit 1; }
+
       - name: Measure with fast-anything
         run: |
           fast-anything resources -- python3 scripts/bench/measure.py \
@@ -68,6 +71,7 @@ jobs:
             --runs 11 --out bench-results > fast-anything-resources.txt 2>&1
           status=$?
           cat fast-anything-resources.txt
+          if [ $status -ne 0 ]; then tail -n 40 fast-anything-resources.txt | sed 's/^/::error::/'; fi
           exit $status
 
       # The raw logs and artifacts are not always downloadable, so the output also goes to the run summary.

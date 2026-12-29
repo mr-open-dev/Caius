@@ -67,7 +67,7 @@ jobs:
             https://docs.rs/serde/latest/serde/ \
             https://www.rust-lang.org/ \
             https://en.wikipedia.org/wiki/Rust_\(programming_language\); do
-            wget -E -H -k -p --timeout=30 --tries=2 --user-agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36" -P "$SITE" "$u" >> "$OUT/save.log" 2>&1
+            wget -E -H -k -p --wait=2 --timeout=30 --tries=3 --user-agent="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36" -P "$SITE" "$u" >> "$OUT/save.log" 2>&1
             code=$?
             echo "exit $code for $u" | tee -a "$OUT/save.log"
             if [ $code -ne 0 ]; then echo "::warning::wget exit $code for $u"; fi

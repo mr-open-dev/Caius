@@ -16,8 +16,13 @@ try:
 except OSError:
     pass  # A server is already running for the benchmark.
 from urllib.parse import quote
-def find(p): return 'http://127.0.0.1:8099/' + quote(sorted(glob.glob(p, recursive=True), key=len)[0])
+def find(p):
+    hits = sorted(glob.glob(p, recursive=True), key=len)
+    return 'http://127.0.0.1:8099/' + quote(hits[0]) if hits else None
 pages = {'Wikipedia: Rust': find('en.wikipedia.org/**/Rust_*.html'), 'Hacker News': find('news.ycombinator.com/**/index.html'), 'docs.rs: serde': find('docs.rs/**/serde/index.html'), 'rust-lang.org': find('www.rust-lang.org/**/index.html')}
+for name in [n for n, u in pages.items() if u is None]:
+    print(f'missing, not measured: {name}')
+    del pages[name]
 def tree(pid):
     kids, seen = [pid], []
     while kids:

@@ -151,7 +151,8 @@ jobs:
           sudo cp /etc/hosts "$OUT/hosts.backup"
           while read -r h; do echo "127.0.0.1 $h" | sudo tee -a /etc/hosts > /dev/null; done < "$OUT/external-hosts.txt"
           echo "== trace of the style and layout passes (docs.rs)" >> "$OUT/breakdown.txt"
-          CAIUS_TRACE=1 "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "http://127.0.0.1:8099/docs.rs/serde/latest/serde/index.html" -o "$OUT/b.png" --scripts off --time >> "$OUT/breakdown.txt" 2>&1
+          CAIUS_TRACE=1 "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "http://127.0.0.1:8099/docs.rs/serde/latest/serde/index.html" -o "$OUT/b.png" --scripts off --time > "$OUT/trace-docs.txt" 2>&1
+          cat "$OUT/trace-docs.txt" >> "$OUT/breakdown.txt"
           echo "== with the other hosts refused locally" >> "$OUT/breakdown.txt"
           for u in \
             "http://127.0.0.1:8099/news.ycombinator.com/index.html" \
@@ -171,6 +172,10 @@ jobs:
         run: |
           # The numbers also go to notices, which show on the run page even when the artifact cannot be downloaded.
           if [ -f "$OUT/compare.txt" ]; then echo "::notice title=Caius vs Chrome::$(tr '\n' '|' < "$OUT/compare.txt" | cut -c1-3000)"; fi
+          if [ -f "$OUT/trace-docs.txt" ]; then
+            echo "::notice title=Slowest file fetches (docs.rs)::$(grep 'trace: fetch' "$OUT/trace-docs.txt" | sort -k3 -rn | head -8 | cut -c1-220 | tr '\n' '|')"
+            echo "::notice title=Slowest hand-overs (docs.rs)::$(grep 'trace: handed' "$OUT/trace-docs.txt" | sort -k4 -rn | head -8 | cut -c1-220 | tr '\n' '|')"
+          fi
           if [ -f "$OUT/breakdown.txt" ]; then echo "::notice title=Where the time goes::$(tr '\n' '|' < "$OUT/breakdown.txt" | cut -c1-3000)"; fi
           if [ -f "$OUT/fast-anything.txt" ]; then echo "::notice title=fast-anything::$(grep -E '==|--|Elapsed|Peak' "$OUT/fast-anything.txt" | tr '\n' '|' | cut -c1-3000)"; fi
           {

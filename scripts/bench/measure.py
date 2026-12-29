@@ -247,6 +247,9 @@ def main():
             rows.append({"workload": name, "unit": "MB", "runs": len(values),
                          "median": round(statistics.median(values) / 1024, 1),
                          "min": round(min(values) / 1024, 1), "max": round(max(values) / 1024, 1)})
+        size = os.path.getsize(os.path.realpath(args.caius)) / 1024 / 1024
+        rows.append({"workload": "caius binary size", "unit": "MB", "runs": 1,
+                     "median": round(size, 1), "min": round(size, 1), "max": round(size, 1)})
         (out / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
 
         lines = ["## Caius vs Claude Code, same workload", "",

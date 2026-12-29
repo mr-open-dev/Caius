@@ -108,3 +108,93 @@ jobs:
           name: speed-results
           path: ${{ runner.temp }}/speed
           if-no-files-found: warn
+
+  desktop:
+    name: Desktop app start-up and memory (Caius vs Claude Desktop)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choose the results folder
+        run: echo "OUT=$RUNNER_TEMP/speed" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust }
+
+      - name: Install the desktop libraries and the screen tools
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev xvfb xdotool
+
+      - name: Fetch the interface fonts
+        run: scripts/fetch-fonts.sh
+
+      - name: Build the interface
+        run: cargo xtask ui
+        working-directory: rust
+
+      - name: Build the Caius desktop app (release)
+        run: cargo build --release --locked -p caius-app
+        working-directory: rust
+
+      - name: Install Claude Desktop (Linux beta)
+        run: |
+          sudo curl -fsSLo /usr/share/keyrings/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc
+          echo "deb [signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" | sudo tee /etc/apt/sources.list.d/claude-desktop.list
+          sudo apt-get update && sudo apt-get install -y claude-desktop
+          command -v claude-desktop
+
+      - name: Start a virtual screen
+        run: |
+          Xvfb :99 -screen 0 1280x900x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          sleep 3
+          xdotool getdisplaygeometry
+
+      - name: Measure Caius desktop with fast-anything
+        run: |
+          mkdir -p "$OUT"
+          set +e
+          fast-anything resources -- python3 scripts/bench/desktop.py \
+            --app "$PWD/rust/target/release/caius-app" --title Caius --match caius-app \
+            --label "caius desktop" --out "$OUT/desktop" > "$OUT/fast-anything-caius-desktop.txt" 2>&1
+          status=$?
+          cat "$OUT/fast-anything-caius-desktop.txt"
+          if [ $status -ne 0 ]; then tail -n 40 "$OUT/fast-anything-caius-desktop.txt" | sed 's/^/::error::/'; fi
+          exit $status
+
+      - name: Measure Claude Desktop with fast-anything
+        run: |
+          set +e
+          fast-anything resources -- python3 scripts/bench/desktop.py \
+            --app "$(command -v claude-desktop)" --title Claude --match claude \
+            --label "claude desktop" --out "$OUT/desktop" > "$OUT/fast-anything-claude-desktop.txt" 2>&1
+          status=$?
+          cat "$OUT/fast-anything-claude-desktop.txt"
+          if [ $status -ne 0 ]; then tail -n 40 "$OUT/fast-anything-claude-desktop.txt" | sed 's/^/::error::/'; fi
+          exit $status
+
+      - name: Show the desktop results
+        if: always()
+        run: |
+          if ls "$OUT"/desktop/*.json >/dev/null 2>&1; then
+            python3 scripts/bench/annotate.py "$OUT"/desktop/*.json
+          fi
+          {
+            echo "## Desktop apps"
+            echo '```'
+            tail -c 20000 "$OUT/fast-anything-caius-desktop.txt" 2>/dev/null || true
+            tail -c 20000 "$OUT/fast-anything-claude-desktop.txt" 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the desktop results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-results
+          path: ${{ runner.temp }}/speed
+          if-no-files-found: warn

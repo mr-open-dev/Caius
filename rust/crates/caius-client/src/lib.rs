@@ -103,8 +103,10 @@ impl Client {
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
         let mut child = cmd.spawn().context("cannot start the daemon")?;
-        for _ in 0..200 {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        // Poll often: the daemon usually answers within tens of milliseconds, and a long pause here
+        // is paid on every cold start. The total wait is still about ten seconds.
+        for _ in 0..2000 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
             if let Some(i) = info()
                 && let Ok(c) = Self::dial(&i).await
             {

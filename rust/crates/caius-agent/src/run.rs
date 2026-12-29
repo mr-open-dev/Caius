@@ -345,6 +345,12 @@ impl Engine {
         };
         run.go(RunState::Working);
         let r = run.main(&text).await;
+        // A run that ends at a limit leaves a handoff for the next AI, whoever makes it.
+        let stopped = match &r {
+            Err(Stop::Limit(m)) => Some(m.clone()),
+            Err(Stop::Failed(EngineError::Provider(e))) => crate::auto_handoff::hard_stop(e),
+            _ => None,
+        };
         let (state, reason, mut detail) = match r {
             Ok(()) => (RunState::Done, StopReason::Done, String::new()),
             Err(Stop::PlanOnly) => (RunState::Done, StopReason::PlanOnly, "Plan only; nothing was changed.".into()),
@@ -366,6 +372,12 @@ impl Engine {
         let (report, items) = run.report().await;
         if !report.is_empty() {
             detail = format!("{detail}{}{report}", if detail.is_empty() { "" } else { "\n" });
+        }
+        if let Some(why) = stopped.filter(|_| run.session.cwd.is_some() && !run.session.incognito) {
+            match run.auto_handoff(&why, &items) {
+                Ok(f) => run.notice(format!("Wrote {} so that the next AI can go on from here.", f.display())),
+                Err(e) => run.notice(format!("The handoff could not be written: {e}")),
+            }
         }
         if state == RunState::Done {
             run.go(RunState::Verifying);

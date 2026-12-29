@@ -23,6 +23,8 @@ caius-skills.workspace = true
 caius-mcp.workspace = true
 caius-composio = { workspace = true, features = ["native"] }
 caius-index.workspace = true
+caius-map.workspace = true
+caius-handoff.workspace = true
 async-trait.workspace = true
 serde.workspace = true
 serde_json.workspace = true

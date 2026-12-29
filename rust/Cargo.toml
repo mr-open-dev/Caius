@@ -35,6 +35,8 @@ caius-client = { path = "crates/caius-client" }
 caius-remote = { path = "crates/caius-remote" }
 caius-scheduler = { path = "crates/caius-scheduler" }
 caius-testkit = { path = "crates/caius-testkit" }
+caius-map = { path = "crates/caius-map" }
+caius-handoff = { path = "crates/caius-handoff" }
 caiusd = { path = "apps/caiusd" }
 anyhow = "1.0.105"
 async-trait = "0.1.94"

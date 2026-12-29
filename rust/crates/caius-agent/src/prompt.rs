@@ -82,11 +82,10 @@ pub(crate) fn system(engine: &Engine, s: &Session, live: &Live, cfg: &Config, qu
         }
     }
     if s.mode == Mode::Code && cfg.tokens.repo_map {
-        let mut ix = lock(&live.index);
-        ix.refresh(root);
-        let map = ix.map(query, cfg.tokens.repo_map_tokens);
-        if !map.is_empty() {
-            out.push_str(&format!("\n\n# Repository map (most referenced files; line: signature)\n{map}"));
+        let name = root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let map = lock(&live.mapper).update(&name, &caius_map::read_folder(root));
+        if !map.files.is_empty() {
+            out.push_str(&format!("\n\n{}", map.for_model(cfg.tokens.repo_map_tokens as usize, query)));
         }
     }
     Ok(out)

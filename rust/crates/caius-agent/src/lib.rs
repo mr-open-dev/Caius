@@ -5,6 +5,7 @@ pub mod apps;
 mod calls;
 mod own;
 mod prompt;
+mod auto_handoff;
 mod run;
 
 use caius_config::{Config, Loaded, Paths};
@@ -68,6 +69,7 @@ pub(crate) struct Live {
     pub queue: Mutex<VecDeque<Vec<Block>>>,
     pub seq: Mutex<i64>,
     pub index: Mutex<caius_index::Index>,
+    pub mapper: Mutex<caius_map::Mapper>,
     /// MCP tools revealed by `find_tools`, in load order (MCP-14).
     pub loaded: Mutex<Vec<String>>,
     /// Frozen so the prompt prefix stays byte-stable (TOK-01).
@@ -179,6 +181,7 @@ impl Engine {
             queue: Mutex::default(),
             seq: Mutex::new(self.store.last_event_seq(&s.id)?),
             index: Mutex::default(),
+            mapper: Mutex::default(),
             loaded: Mutex::default(),
             system: Mutex::default(),
         });

@@ -23,6 +23,7 @@
 - [Where your data lives](#where-your-data-lives)
 - [Project layout](#project-layout)
 - [License](#license)
+- [Star history](#star-history)
 
 ---
 
@@ -316,3 +317,9 @@ For how to set up a development machine and how the folders fit together, see [`
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+---
+
+## Star history
+
+[![Star History Chart](https://api.star-history.com/svg?repos=mr-open-dev/Caius&type=Date)](https://star-history.com/#mr-open-dev/Caius&Date)

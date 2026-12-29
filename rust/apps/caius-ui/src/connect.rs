@@ -139,10 +139,8 @@ impl App {
                     if let Some(slug) = next {
                         link(self, slug).await;
                     }
-                } else if !ok {
-                    if let Some(slug) = next {
-                        c.set(&slug, Some(Try::Cancelled));
-                    }
+                } else if !ok && let Some(slug) = next {
+                    c.set(&slug, Some(Try::Cancelled));
                 }
             });
             return;

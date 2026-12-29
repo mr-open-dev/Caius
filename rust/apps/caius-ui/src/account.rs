@@ -501,7 +501,7 @@ fn LocalAi() -> impl IntoView {
         <section class="rows-card" aria-label="Local AI">
             <div class="acc-row"><span class="acc-icon"><Icon name="route"/></span>
                 <span class="acc-text"><strong>"OmniRoute"</strong><small>{move || if omni() { "Running on this device" } else { "Free models from many companies behind one address. Set up with one tap." }}</small></span>
-                <button class="pill go" on:click=move |_| app.sheet.set(Some(Sheet::Omni))>{move || if bridge::android() { "Open".to_string() } else if omni() { "Open".to_string() } else { "Set up".to_string() }}</button></div>
+                <button class="pill go" on:click=move |_| app.sheet.set(Some(Sheet::Omni))>{move || if bridge::android() || omni() { "Open".to_string() } else { "Set up".to_string() }}</button></div>
             <div class="acc-row"><span class="acc-icon"><Icon name="chip"/></span>
                 <span class="acc-text"><strong>"Ollama, LM Studio and others"</strong><small>"Models that run on this device. Your chats stay here."</small></span>
                 <button class="pill" disabled=busy on:click=scan>{move || if busy.get() { "Looking\u{2026}" } else { "Find" }}</button></div>

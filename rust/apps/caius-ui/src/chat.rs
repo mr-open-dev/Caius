@@ -240,7 +240,11 @@ fn item(i: Item) -> AnyView {
             let (for_frame, title) = (id.clone(), name.clone());
             spawn_local(async move {
                 // On the phone the artifact lives in the Rust engine, not in the browser-side workspace copy.
-                let url = if bridge::web() && !bridge::phone() { web::artifact_url(&for_frame, None) } else { artifact_url(&for_frame).await };
+                let url = if bridge::web() && !bridge::phone() {
+                    web::artifact_url(&for_frame, None)
+                } else {
+                    artifact_url(&for_frame).await
+                };
                 drop(src.try_set(url));
             });
             view! {

@@ -242,9 +242,22 @@ pub fn Tools(id: String, version: RwSignal<Option<usize>>, in_chat: bool) -> imp
         spawn_local(async move {
             if bridge::android() {
                 let kind = get("kind");
-                let text = if kind == "doc" || kind == "code" { get("body") } else { artifact::page(&kind, &get("name"), &get("body")) };
+                let text = if kind == "doc" || kind == "code" {
+                    get("body")
+                } else {
+                    artifact::page(&kind, &get("name"), &get("body"))
+                };
                 let body = json!({"title": get("name"), "text": text}).to_string();
-                if crate::cloud::fetch("/android/share", "POST", &[("content-type", "application/json".to_string())], Some(&body), None).await.is_ok() {
+                if crate::cloud::fetch(
+                    "/android/share",
+                    "POST",
+                    &[("content-type", "application/json".to_string())],
+                    Some(&body),
+                    None,
+                )
+                .await
+                .is_ok()
+                {
                     return app.toast("Opening sharing on this phone\u{2026}");
                 }
                 return app.toast("Could not open sharing.");

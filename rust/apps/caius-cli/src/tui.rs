@@ -23,8 +23,19 @@ A key is never typed into a file: export the variable first (for example export 
 
 /// Commands that run the same subcommand of `caius`, so the terminal view accepts what the README lists.
 const CLI_COMMANDS: &[&str] = &[
-    "/provider", "/mcp", "/skill", "/doctor", "/stop", "/device", "/remote", "/project", "/routine", "/session",
-    "/artifact", "/export", "/decision",
+    "/provider",
+    "/mcp",
+    "/skill",
+    "/doctor",
+    "/stop",
+    "/device",
+    "/remote",
+    "/project",
+    "/routine",
+    "/session",
+    "/artifact",
+    "/export",
+    "/decision",
 ];
 
 /// Runs `caius` with these arguments and returns what it printed. No shell, and no input, so it cannot wait for a prompt.

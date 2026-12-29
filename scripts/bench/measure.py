@@ -13,6 +13,7 @@ A run only counts when the output holds the expected reply and the model server 
 Usage: measure.py --caius PATH --claude PATH [--runs 11] [--out DIR]
 """
 import argparse
+import fcntl
 import json
 import os
 import shutil
@@ -49,19 +50,26 @@ def timed(cmd, env, cwd, stdin_null=True):
     return elapsed, proc
 
 
-def stop_daemon(caius, env, cwd):
-    """Stops the Caius background daemon and waits until it is really gone.
+def stop_daemon(caius, env, cwd, home):
+    """Stops the Caius background daemon and waits until its process has really exited.
 
-    `caius stop` can return while the old daemon still holds its socket, so the next cold start
-    would fail. Waiting for "not running" makes every cold start start from nothing.
+    `caius stop` can return, and the connection file can disappear, while the old daemon is still
+    shutting down and still holds its lock. The next cold start then fails with "already running".
+    So this waits for the daemon's own lock (data/daemon.lock, taken with flock) to be free.
     """
-    for _ in range(100):
-        p = subprocess.run([caius, "stop"], env=env, cwd=cwd, capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL)
-        if "not running" in p.stdout:
-            return
-        time.sleep(0.1)
-    sys.exit("the Caius daemon did not stop")
+    subprocess.run([caius, "stop"], env=env, cwd=cwd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    lock_path = Path(home) / "data" / "daemon.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    for _ in range(300):
+        with open(lock_path, "a") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(lock, fcntl.LOCK_UN)
+                return
+            except BlockingIOError:
+                pass
+        time.sleep(0.05)
+    sys.exit("the Caius daemon did not exit")
 
 
 def requests_logged(log):
@@ -123,7 +131,7 @@ def main():
         timed([args.caius, "--version"], caius_env, folder)
         timed([args.claude, "--version"], claude_env, folder)
         timed(caius_reply, caius_env, folder)
-        stop_daemon(args.caius, caius_env, folder)
+        stop_daemon(args.caius, caius_env, folder, home)
 
         for _ in range(args.runs):
             e, p = timed([args.caius, "--version"], caius_env, folder)
@@ -135,7 +143,7 @@ def main():
                 sys.exit("claude --version failed")
             results["claude startup"].append(e)
 
-            stop_daemon(args.caius, caius_env, folder)
+            stop_daemon(args.caius, caius_env, folder, home)
             before = requests_logged(log)
             e, p = timed(caius_reply, caius_env, folder)
             check_reply("caius reply cold", e, p, before)
@@ -148,7 +156,7 @@ def main():
             e, p = timed(caius_reply, caius_env, folder)
             check_reply("caius reply warm", e, p, before)
 
-        stop_daemon(args.caius, caius_env, folder)
+        stop_daemon(args.caius, caius_env, folder, home)
 
         rows = []
         for name, values in results.items():

@@ -169,7 +169,8 @@ pub fn run() -> Result<()> {
     tracing_subscriber::fmt().json().with_env_filter(filter).with_writer(logs).init();
 
     let helper = caius_sandbox::protection().filesystem.then(std::env::current_exe).transpose()?;
-    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
+    // One worker is enough for a chat and a few tools; each extra thread costs memory.
+    let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build()?;
     rt.block_on(async {
         let d = Daemon::new(paths, None, helper)?;
         let stop = d.stop.clone();

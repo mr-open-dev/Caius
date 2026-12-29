@@ -98,13 +98,14 @@ def stop_daemon(caius, env, cwd, home):
 
 
 def daemon_memory(caius):
-    """Memory of the running Caius daemon(s): current (VmRSS) and peak (VmHWM), in kilobytes.
+    """Memory of the running Caius daemon(s), in kilobytes: resident (VmRSS), peak (VmHWM),
+    heap and other anonymous memory (RssAnon), and memory that comes from program files (RssFile).
 
     Finds processes whose program is the same caius binary and whose command line is `serve`.
     Returns None when no daemon is running.
     """
     real = os.path.realpath(caius)
-    current = peak = 0
+    current = peak = anon = file_backed = 0
     found = False
     for entry in Path("/proc").iterdir():
         if not entry.name.isdigit():
@@ -123,7 +124,11 @@ def daemon_memory(caius):
                 current += int(line.split()[1])
             elif line.startswith("VmHWM:"):
                 peak += int(line.split()[1])
-    return (current, peak) if found else None
+            elif line.startswith("RssAnon:"):
+                anon += int(line.split()[1])
+            elif line.startswith("RssFile:"):
+                file_backed += int(line.split()[1])
+    return {"rss": current, "peak": peak, "anon": anon, "file": file_backed} if found else None
 
 
 def requests_logged(log):
@@ -179,7 +184,8 @@ def main():
                  "claude reply": [], "caius reply warm": []}
         memory = {"caius reply cold (client)": [], "claude reply (process)": [],
                   "caius reply warm (client)": [], "caius daemon after reply": [],
-                  "caius daemon idle": []}
+                  "caius daemon idle": [], "caius daemon heap after reply": [],
+                  "caius daemon program files after reply": []}
 
         def check_reply(name, run, before):
             if run.returncode != 0 or EXPECTED not in run.stdout:
@@ -211,11 +217,13 @@ def main():
             memory["caius reply cold (client)"].append(r.peak_kb)
             mem = daemon_memory(args.caius)
             if mem:
-                memory["caius daemon after reply"].append(mem[0])
+                memory["caius daemon after reply"].append(mem["rss"])
+                memory["caius daemon heap after reply"].append(mem["anon"])
+                memory["caius daemon program files after reply"].append(mem["file"])
             time.sleep(IDLE_SECONDS)
             mem = daemon_memory(args.caius)
             if mem:
-                memory["caius daemon idle"].append(mem[0])
+                memory["caius daemon idle"].append(mem["rss"])
 
             before = requests_logged(log)
             r = timed(claude_reply, claude_env, folder)

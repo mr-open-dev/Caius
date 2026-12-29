@@ -95,7 +95,9 @@ impl Client {
         }
         paths.ensure()?;
         let mut cmd = std::process::Command::new(std::env::current_exe()?);
+        // glibc keeps one heap per thread by default; two are plenty and hold less memory.
         cmd.arg("serve")
+            .env("MALLOC_ARENA_MAX", "2")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::fs::File::create(paths.logs.join("start.log"))?);

@@ -221,7 +221,7 @@ impl App {
             Some("dark") => Theme::Dark,
             _ => Theme::System,
         };
-        let name = bridge::recall("name").unwrap_or_else(|| if bridge::desktop() { "You" } else { "" }.into());
+        let name = bridge::recall("name").unwrap_or_default();
         let prefs = prefs::Prefs::load();
         App {
             page: RwSignal::new(Page::Chat),

@@ -365,8 +365,21 @@ impl Net {
             for _ in 0..jobs.len().min(24) {
                 s.spawn(|| {
                     while let Some(w) = jobs.get(next.fetch_add(1, Ordering::Relaxed)).and_then(|j| lock(j).take()) {
-                        match self.part(page, &Send::get(w.url.clone())) {
-                            Ok(l) if l.status < 400 => w.done(l.bytes),
+                        let t0 = std::time::Instant::now();
+                        let fetched = self.part(page, &Send::get(w.url.clone()));
+                        let fetch_ms = t0.elapsed().as_secs_f64() * 1000.0;
+                        if std::env::var_os("CAIUS_TRACE").is_some() {
+                            let size = fetched.as_ref().map(|l| l.bytes.len()).unwrap_or(0);
+                            eprintln!("trace: fetch {fetch_ms:.1} ms, {size} bytes, {}", w.url);
+                        }
+                        match fetched {
+                            Ok(l) if l.status < 400 => {
+                                let t1 = std::time::Instant::now();
+                                w.done(l.bytes);
+                                if std::env::var_os("CAIUS_TRACE").is_some() {
+                                    eprintln!("trace: handed over {:.1} ms, {}", t1.elapsed().as_secs_f64() * 1000.0, w.url);
+                                }
+                            }
                             Ok(l) => {
                                 lock(&failed).push(format!("{} answered {}", w.url, l.status));
                                 w.fail(&format!("status {}", l.status));

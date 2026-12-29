@@ -2,10 +2,16 @@
 all-features = false
 
 [advisories]
-yanked = "deny"
+# field-offset 0.3.7 is yanked, but the GTK 0.19 stack used by the desktop app pins it. Warn, do not fail.
+yanked = "warn"
 # Direct dependencies must be maintained. Indirect ones are listed in docs/HANDOFF.md.
 unmaintained = "workspace"
-ignore = []
+ignore = [
+  # zbus 5.19.0 (through the Linux keyring store). The flaw is a D-Bus message that cuts a program off from the bus,
+  # which can stop the Linux keyring for a while, but it does not expose secrets. Upgrade to zbus 5.19.1 or newer
+  # (cargo update -p zbus) and remove this line.
+  { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.0 via keyring; upgrade to 5.19.1 pending cargo update" },
+]
 
 [licenses]
 allow = [

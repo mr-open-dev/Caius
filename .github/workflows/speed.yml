@@ -154,10 +154,14 @@ jobs:
 
       - name: Start a virtual screen
         run: |
-          Xvfb :99 -screen 0 1280x900x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.log" 2>&1 &
+          setsid Xvfb :99 -screen 0 1280x900x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.log" 2>&1 < /dev/null &
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
-          sleep 3
-          xdotool getdisplaygeometry
+          for i in $(seq 1 30); do
+            if DISPLAY=:99 xdotool getdisplaygeometry 2>/dev/null; then exit 0; fi
+            sleep 1
+          done
+          python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Virtual screen did not start" "$RUNNER_TEMP/xvfb.log" 30
+          exit 1
 
       - name: Measure Caius desktop with fast-anything
         run: |

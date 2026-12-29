@@ -1,0 +1,33 @@
+name: Format fix (temporary)
+
+on:
+  push:
+    paths:
+      - "rust/**"
+      - ".github/workflows/fmt-fix.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  fmt:
+    runs-on: ubuntu-24.04
+    if: github.ref == 'refs/heads/arena/b8db6ac7-caius'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Format
+        run: |
+          cargo fmt --all
+          git diff --stat
+          git diff --name-only | sed 's/^/::notice title=formatted::/'
+        working-directory: rust
+      - name: Commit and push
+        run: |
+          if git diff --quiet; then echo "already formatted"; exit 0; fi
+          git config user.name "caius-format-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git commit -am "cargo fmt --all"
+          git push origin HEAD:arena/b8db6ac7-caius

@@ -118,7 +118,10 @@ jobs:
             fast-anything resources --runs 5 -- "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "$url" -o "$OUT/caius.png" --scripts off 2>&1 \
               | tee -a "$OUT/fast-anything.txt" | grep -E "Elapsed|Peak memory|Output checks" | sed 's/^/   /'
             echo "-- Chrome headless shell" | tee -a "$OUT/fast-anything.txt"
-            fast-anything resources --runs 5 -- "$HEADLESS" --headless --no-sandbox --hide-scrollbars --window-size=1280,800 --screenshot="$OUT/chrome.png" "$url" > "$OUT/chrome-fa.txt" 2>&1
+            # fast-anything needs a stable printed result, so Chrome runs inside a wrapper that prints one.
+            printf '#!/usr/bin/env bash\n"%s" --headless --no-sandbox --hide-scrollbars --window-size=1280,800 --screenshot="%s/chrome.png" "$1" >/dev/null 2>&1\necho "chrome done"\n' "$HEADLESS" "$OUT" > "$OUT/chrome-run.sh"
+            chmod +x "$OUT/chrome-run.sh"
+            fast-anything resources --runs 5 -- "$OUT/chrome-run.sh" "$url" > "$OUT/chrome-fa.txt" 2>&1
             cat "$OUT/chrome-fa.txt" >> "$OUT/fast-anything.txt"
             if grep -q "Elapsed" "$OUT/chrome-fa.txt"; then grep -E "Elapsed|Peak memory" "$OUT/chrome-fa.txt" | sed 's/^/   /'; else echo "::notice title=Chrome fast-anything failed::$(tail -c 600 "$OUT/chrome-fa.txt" | tr '\n' '|')"; fi
           done

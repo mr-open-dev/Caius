@@ -128,6 +128,9 @@ jobs:
       - name: Show the results in the run summary
         if: always()
         run: |
+          # The numbers also go to notices, which show on the run page even when the artifact cannot be downloaded.
+          if [ -f "$OUT/compare.txt" ]; then echo "::notice title=Caius vs Chrome::$(tr '\n' '|' < "$OUT/compare.txt" | cut -c1-3000)"; fi
+          if [ -f "$OUT/fast-anything.txt" ]; then echo "::notice title=fast-anything::$(grep -E '==|--|Elapsed|Peak' "$OUT/fast-anything.txt" | tr '\n' '|' | cut -c1-3000)"; fi
           {
             echo "## Browser: Caius vs Chrome"
             echo '```'

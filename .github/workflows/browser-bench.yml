@@ -144,15 +144,7 @@ jobs:
             echo "== $u" >> "$OUT/breakdown.txt"
             "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "$u" -o "$OUT/b.png" --scripts off --time >> "$OUT/breakdown.txt" 2>&1
           done
-          # How many references in the saved pages still point at other hosts (the network, not the engine).
-          python3 - "$SITE" >> "$OUT/breakdown.txt" <<'PY'
-import glob, re, sys, collections
-site = sys.argv[1]
-for page in glob.glob(site + "/**/*.html", recursive=True):
-    text = open(page, encoding="utf-8", errors="ignore").read()
-    hosts = collections.Counter(re.findall(r'(?:src|href)=["\']https?://([^/"\'\s]+)', text))
-    print(page.replace(site, ""), "external refs:", sum(hosts.values()), dict(hosts.most_common(5)))
-PY
+          python3 browser/bench/external.py "$SITE" >> "$OUT/breakdown.txt" 2>&1
           pkill -f "http.server 8099" || true
           cat "$OUT/breakdown.txt"
           exit 0

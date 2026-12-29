@@ -145,6 +145,15 @@ jobs:
           tail -n 3 "$RUNNER_TEMP/app.log"
         working-directory: rust
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install fast-anything (pinned, as in the CLI job)
+        run: |
+          npm install -g @el4cteo/fast-anything@4.0.1
+          fast-anything --version
+
       - name: Install Claude Desktop (Linux beta)
         run: |
           sudo curl -fsSLo /usr/share/keyrings/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc

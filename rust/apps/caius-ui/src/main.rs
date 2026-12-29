@@ -723,7 +723,8 @@ fn Root() -> impl IntoView {
             {move || match app.page.get() {
                 Page::Chat => view! { <chat::Chat/> }.into_any(),
                 Page::Settings => view! { <settings::Home/> }.into_any(),
-                Page::Account | Page::Providers if bridge::web() => view! { <account::Account/> }.into_any(),
+                Page::Account if bridge::web() => view! { <account::Account/> }.into_any(),
+                Page::Providers => view! { <account::Account/> }.into_any(),
                 Page::Account => view! { <settings::Account/> }.into_any(),
                 Page::Library => view! { <library::Library/> }.into_any(),
                 Page::Appearance => view! { <settings::Appearance/> }.into_any(),

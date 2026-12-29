@@ -131,6 +131,30 @@ def daemon_memory(caius):
     return {"rss": current, "peak": peak, "anon": anon, "file": file_backed} if found else None
 
 
+def daemon_files(caius, top=5):
+    """The biggest files in the daemon's memory (resident pages), in MB, to see what takes the memory."""
+    real = os.path.realpath(caius)
+    per_file = {}
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if os.readlink(entry / "exe") != real or b"serve" not in (entry / "cmdline").read_bytes():
+                continue
+            lines = (entry / "smaps").read_text().splitlines()
+        except OSError:
+            continue
+        current = None
+        for line in lines:
+            parts = line.split()
+            if parts and "-" in parts[0] and len(parts) >= 5 and not line.startswith(("Rss", "Pss")):
+                current = parts[5] if len(parts) >= 6 else "[anonymous]"
+            elif line.startswith("Rss:") and current:
+                per_file[current] = per_file.get(current, 0) + int(parts[1])
+    biggest = sorted(per_file.items(), key=lambda kv: -kv[1])[:top]
+    return [(Path(name).name if "/" in name else name, kb) for name, kb in biggest]
+
+
 def requests_logged(log):
     return sum(1 for line in log.read_text().splitlines() if line.startswith("POST")) if log.exists() else 0
 
@@ -180,6 +204,7 @@ def main():
         caius_reply = [args.caius, "-p", PROMPT, "--chat", "--provider", "bench", "--model", "bench-model"]
         claude_reply = [args.claude, "-p", PROMPT, "--model", "sonnet"]
 
+        files_seen = []
         times = {"caius startup": [], "claude startup": [], "caius reply cold": [],
                  "claude reply": [], "caius reply warm": []}
         memory = {"caius reply cold (client)": [], "claude reply (process)": [],
@@ -216,6 +241,8 @@ def main():
             check_reply("caius reply cold", r, before)
             memory["caius reply cold (client)"].append(r.peak_kb)
             mem = daemon_memory(args.caius)
+            if mem and not files_seen:
+                files_seen.extend(daemon_files(args.caius))
             if mem:
                 memory["caius daemon after reply"].append(mem["rss"])
                 memory["caius daemon heap after reply"].append(mem["anon"])
@@ -247,6 +274,9 @@ def main():
             rows.append({"workload": name, "unit": "MB", "runs": len(values),
                          "median": round(statistics.median(values) / 1024, 1),
                          "min": round(min(values) / 1024, 1), "max": round(max(values) / 1024, 1)})
+        for name, kb in files_seen:
+            rows.append({"workload": f"daemon file {name}", "unit": "MB", "runs": 1,
+                         "median": round(kb / 1024, 1), "min": round(kb / 1024, 1), "max": round(kb / 1024, 1)})
         size = os.path.getsize(os.path.realpath(args.caius)) / 1024 / 1024
         rows.append({"workload": "caius binary size", "unit": "MB", "runs": 1,
                      "median": round(size, 1), "min": round(size, 1), "max": round(size, 1)})

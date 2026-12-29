@@ -1,0 +1,77 @@
+name: Speed (Caius vs Claude Code)
+
+# Measures start-up and reply time on a GitHub runner with fast-anything.
+# Both tools get the same prompt and the same fixed reply from a local model server (scripts/bench).
+# Run it by hand: Actions → Speed → Run workflow.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: speed-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  speed:
+    name: Measure start-up and reply time
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust }
+
+      - name: Build Caius (release)
+        run: cargo build --release --locked -p caius-cli
+        working-directory: rust
+
+      # fast-anything 4.0.1 needs Node 24.14 or newer. Pinned, so the numbers stay comparable between runs.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install the tools under test
+        run: |
+          npm install -g @el4cteo/fast-anything@4.0.1 @anthropic-ai/claude-code@2.1.358
+          fast-anything --version
+          claude --version
+          caius_version=$(rust/target/release/caius --version)
+          echo "Caius: $caius_version"
+
+      - name: Check the machine
+        run: |
+          fast-anything doctor > fast-anything-doctor.txt 2>&1 || true
+          cat fast-anything-doctor.txt
+          nproc
+          grep -m1 'model name' /proc/cpuinfo || true
+
+      - name: Measure with fast-anything
+        run: |
+          fast-anything resources -- python3 scripts/bench/measure.py \
+            --caius "$PWD/rust/target/release/caius" \
+            --claude "$(command -v claude)" \
+            --runs 11 --out bench-results > fast-anything-resources.txt 2>&1
+          status=$?
+          cat fast-anything-resources.txt
+          exit $status
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: speed-results
+          path: |
+            bench-results/
+            fast-anything-doctor.txt
+            fast-anything-resources.txt
+          if-no-files-found: warn

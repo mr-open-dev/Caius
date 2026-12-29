@@ -59,7 +59,7 @@ jobs:
         run: |
           T="$RUNNER_TEMP/tour"
           DISPLAY=:99 setsid rust/target/release/caius-app > "$T/app.log" 2>&1 < /dev/null &
-          for i in $(seq 1 90); do
+          for _ in $(seq 1 90); do
             if DISPLAY=:99 xdotool search --name '^Caius$' >/dev/null 2>&1; then break; fi
             sleep 1
           done

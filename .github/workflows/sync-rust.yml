@@ -33,3 +33,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -am "Format and update Cargo.lock for the new crates"
           git push origin "HEAD:${GITHUB_REF_NAME}"
+# Run again: formats the browser crates.

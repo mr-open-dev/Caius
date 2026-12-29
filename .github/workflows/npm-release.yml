@@ -49,7 +49,7 @@ jobs:
           test -n "$NODE_AUTH_TOKEN" || { echo "::error::Add the secret NPM_TOKEN first."; exit 1; }
           version="${TAG#v}"
           publish() { # folder
-            local name version_now
+            local name
             name=$(node -p "require('./$1/package.json').name")
             if npm view "$name@$version" version >/dev/null 2>&1; then
               echo "$name@$version is already on npm, skipping"

@@ -165,7 +165,7 @@ jobs:
         run: |
           setsid Xvfb :99 -screen 0 1280x900x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.log" 2>&1 < /dev/null &
           echo "DISPLAY=:99" >> "$GITHUB_ENV"
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if DISPLAY=:99 xdotool getdisplaygeometry 2>/dev/null; then exit 0; fi
             sleep 1
           done

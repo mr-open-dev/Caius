@@ -89,6 +89,12 @@ jobs:
       - name: Show the results in the run summary
         if: always()
         run: |
+          # Each row also goes to an annotation, which is visible on the run page without logs.
+          if [ -f "$OUT/results/results.json" ]; then
+            python3 -c 'import json,sys
+for r in json.load(open(sys.argv[1])):
+    print("::notice title=%s::median %s ms, min %s ms, max %s ms (%s runs)" % (r["workload"], r["median_ms"], r["min_ms"], r["max_ms"], r["runs"]))' "$OUT/results/results.json"
+          fi
           {
             if [ -f "$OUT/results/summary.md" ]; then cat "$OUT/results/summary.md"; fi
             echo "## fast-anything output"

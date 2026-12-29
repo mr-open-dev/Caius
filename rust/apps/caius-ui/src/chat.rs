@@ -573,6 +573,9 @@ pub fn Chat() -> impl IntoView {
             }
             known.set(true);
         });
+    } else {
+        // The desktop app keeps the name on this computer, so it is known at once.
+        known.set(true);
     }
     let ready = move || !app.draft.with(|t| t.trim().is_empty()) || attachments.with(|a| !a.is_empty());
 

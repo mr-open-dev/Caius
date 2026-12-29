@@ -134,6 +134,7 @@ jobs:
 
       - name: Build the interface
         run: |
+          rustup target add wasm32-unknown-unknown
           cargo xtask ui > "$RUNNER_TEMP/ui.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Interface build failed" "$RUNNER_TEMP/ui.log" 40; exit 1; }
           tail -n 5 "$RUNNER_TEMP/ui.log"
         working-directory: rust

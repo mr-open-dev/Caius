@@ -358,11 +358,15 @@ impl Net {
 
     /// Loads everything a page waits for, several files at once.
     pub fn deliver(&self, page: &Url, wanted: Vec<Wanted>) -> Vec<String> {
+        // Six connections to one host at most, as Chrome does, and 24 in all. More than that makes a server's
+        // queue of waiting connections overflow, and the client then waits a second for each retry.
+        let hosts: std::collections::HashSet<String> = wanted.iter().filter_map(|w| w.url.host_str().map(str::to_string)).collect();
+        let threads = (6 * hosts.len().max(1)).min(24);
         let jobs: Vec<Mutex<Option<Wanted>>> = wanted.into_iter().map(|w| Mutex::new(Some(w))).collect();
         let next = AtomicUsize::new(0);
         let failed = Mutex::new(vec![]);
         std::thread::scope(|s| {
-            for _ in 0..jobs.len().min(24) {
+            for _ in 0..jobs.len().min(threads) {
                 s.spawn(|| {
                     while let Some(w) = jobs.get(next.fetch_add(1, Ordering::Relaxed)).and_then(|j| lock(j).take()) {
                         let t0 = std::time::Instant::now();

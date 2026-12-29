@@ -100,7 +100,7 @@ jobs:
       - name: Measure with fast-anything
         run: |
           set +e
-          cd "$SITE" && python3 -m http.server 8099 >/dev/null 2>&1 &
+          python3 "$GITHUB_WORKSPACE/browser/bench/serve.py" "$SITE" 8099 >/dev/null 2>&1 &
           sleep 2
           mkdir -p "$OUT/fa-repo" && cd "$OUT/fa-repo"
           git init -q && echo "benchmark" > README.md && git add -A && git -c user.email=b@b.c -c user.name=bench commit -qm x
@@ -125,7 +125,7 @@ jobs:
             cat "$OUT/chrome-fa.txt" >> "$OUT/fast-anything.txt"
             if grep -q "Elapsed" "$OUT/chrome-fa.txt"; then grep -E "Elapsed|Peak memory" "$OUT/chrome-fa.txt" | sed 's/^/   /'; else echo "::notice title=Chrome fast-anything failed::$(tail -c 600 "$OUT/chrome-fa.txt" | tr '\n' '|')"; fi
           done
-          pkill -f "http.server 8099" || true
+          pkill -f "serve.py" || true
           cd "$GITHUB_WORKSPACE"
           echo "fast-anything finished"
 
@@ -133,7 +133,7 @@ jobs:
       - name: Break the time down (fetch, parse, layout)
         run: |
           set +e
-          cd "$SITE" && python3 -m http.server 8099 >/dev/null 2>&1 &
+          python3 "$GITHUB_WORKSPACE/browser/bench/serve.py" "$SITE" 8099 >/dev/null 2>&1 &
           sleep 2
           : > "$OUT/breakdown.txt"
           for u in \
@@ -150,9 +150,13 @@ jobs:
           python3 browser/bench/external.py "$SITE" --hosts > "$OUT/external-hosts.txt"
           sudo cp /etc/hosts "$OUT/hosts.backup"
           while read -r h; do echo "127.0.0.1 $h" | sudo tee -a /etc/hosts > /dev/null; done < "$OUT/external-hosts.txt"
+          echo "== trace of the style and layout passes (docs.rs)" >> "$OUT/breakdown.txt"
+          CAIUS_TRACE=1 "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "http://127.0.0.1:8099/docs.rs/serde/latest/serde/index.html" -o "$OUT/b.png" --scripts off --time > "$OUT/trace-docs.txt" 2>&1
+          cat "$OUT/trace-docs.txt" >> "$OUT/breakdown.txt"
           # Is the local server slow, or is it the browser's client? The same fonts, fetched by curl.
           grep 'trace: fetch' "$OUT/trace-docs.txt" | sed 's/.*, \(http[^ ]*\)$/\1/' | sort -u | head -24 > "$OUT/font-urls.txt" || true
-          (cd "$SITE" && python3 -m http.server 8099 >/dev/null 2>&1 &) ; sleep 2
+          python3 "$GITHUB_WORKSPACE/browser/bench/serve.py" "$SITE" 8099 >/dev/null 2>&1 &
+          sleep 2
           echo "== curl, one font, three times (seconds)" >> "$OUT/breakdown.txt"
           f=$(head -1 "$OUT/font-urls.txt")
           for i in 1 2 3; do curl -s -o /dev/null -w "%{time_total}\n" "$f" >> "$OUT/breakdown.txt"; done
@@ -161,9 +165,6 @@ jobs:
           python3 -c "print(round($end - $start, 3))" >> "$OUT/breakdown.txt"
           echo "== curl, 24 fonts, each time (seconds)" >> "$OUT/breakdown.txt"
           xargs -P 24 -I{} curl -s -o /dev/null -w "%{time_total}\n" {} < "$OUT/font-urls.txt" >> "$OUT/breakdown.txt"
-          echo "== trace of the style and layout passes (docs.rs)" >> "$OUT/breakdown.txt"
-          CAIUS_TRACE=1 "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "http://127.0.0.1:8099/docs.rs/serde/latest/serde/index.html" -o "$OUT/b.png" --scripts off --time > "$OUT/trace-docs.txt" 2>&1
-          cat "$OUT/trace-docs.txt" >> "$OUT/breakdown.txt"
           echo "== with the other hosts refused locally" >> "$OUT/breakdown.txt"
           for u in \
             "http://127.0.0.1:8099/news.ycombinator.com/index.html" \
@@ -174,7 +175,7 @@ jobs:
             "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "$u" -o "$OUT/b.png" --scripts off --time >> "$OUT/breakdown.txt" 2>&1
           done
           sudo cp "$OUT/hosts.backup" /etc/hosts
-          pkill -f "http.server 8099" || true
+          pkill -f "serve.py" || true
           cat "$OUT/breakdown.txt"
           exit 0
 

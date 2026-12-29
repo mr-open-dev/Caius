@@ -11,7 +11,9 @@ N = int(sys.argv[5]) if len(sys.argv) > 5 else 5
 cb = os.path.abspath(cb)
 os.chdir(site)
 try:
-    srv = ThreadingHTTPServer(('127.0.0.1', 8099), Q)
+    class S(ThreadingHTTPServer):
+        request_queue_size = 256
+    srv = S(('127.0.0.1', 8099), Q)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
 except OSError:
     pass  # A server is already running for the benchmark.

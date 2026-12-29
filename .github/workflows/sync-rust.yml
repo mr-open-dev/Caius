@@ -4,6 +4,8 @@ name: Sync Rust formatting and lockfile
 
 on:
   workflow_dispatch:
+  push:
+    paths: [".github/workflows/sync-rust.yml"]
 
 permissions:
   contents: write

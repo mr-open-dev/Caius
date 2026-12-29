@@ -49,6 +49,7 @@ jobs:
 
       - name: Install fast-anything and Chrome
         run: |
+          mkdir -p "$OUT"
           npm install -g @el4cteo/fast-anything@4.0.1 playwright
           fast-anything --version
           playwright install --with-deps chromium chromium-headless-shell > "$OUT/playwright-install.txt" 2>&1 \

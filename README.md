@@ -13,6 +13,7 @@
 - [Download](#download)
 - [Quick start](#quick-start)
 - [Features](#features)
+- [Speed and memory](#speed-and-memory)
 - [Models](#models)
 - [Permissions and safety](#permissions-and-safety)
 - [Apps, MCP servers, skills and voice](#apps-mcp-servers-skills-and-voice)
@@ -22,6 +23,7 @@
 - [Where your data lives](#where-your-data-lives)
 - [Project layout](#project-layout)
 - [License](#license)
+- [Star history](#star-history)
 
 ---
 
@@ -148,6 +150,24 @@ Each search shows its words and asks first, unless full access is on.
 
 ---
 
+## Speed and memory
+
+Caius is 2 to 4.2 times faster than Claude Code and uses 63% to 93% less memory than Claude Code. These numbers come from GitHub Actions, measured with [fast-anything](https://github.com/EL4CTEO/fast-anything) on the same workload. Run `2026-12-29`, medians:
+
+| | Caius | Claude Code / Claude Desktop |
+|---|---:|---:|
+| CLI start-up | **1.8 ms** | 7.5 ms |
+| CLI reply, first time | **51 ms** | 103 ms |
+| CLI reply, next times | **45 ms** | not measured |
+| CLI memory (client) | **23 MB** | 140 MB (Claude Code) |
+| Desktop window shown | **106 ms** | 318 ms |
+| Desktop memory settles | **3.1 s** | 4.5 s |
+| Desktop memory, all processes | **94 MB** (65 MB shared-adjusted) | 1,396 MB (660 MB shared-adjusted) |
+
+The CLI reply test uses a mock model server, so it measures the tools themselves, not model speed. Desktop reply time is not measured. Every result, the method and the versions are in the **benchmark-report** artifact of the [Speed workflow](https://github.com/mr-open-dev/Caius/actions/workflows/speed.yml).
+
+---
+
 ## Models
 
 | Kind | Examples | How |
@@ -246,7 +266,7 @@ caius --continue                    # resume the last chat
 caius --help                        # everything else, and the exit codes
 ```
 
-In the terminal view, `/help` lists the commands.
+In the terminal view, `/help` lists the commands. Every command below also works there with a slash, for example `/provider add ...`, `/mcp add --url URL`, `/skill ...` or `/doctor`.
 
 | Command | What it does |
 |---|---|
@@ -296,4 +316,10 @@ For how to set up a development machine and how the folders fit together, see [`
 
 ## License
 
-MIT or Apache-2.0, your choice. This is a placeholder until the owner decides.
+MIT. See [LICENSE](LICENSE).
+
+---
+
+## Star history
+
+[![Star History Chart](https://api.star-history.com/svg?repos=mr-open-dev/Caius&type=Date)](https://star-history.com/#mr-open-dev/Caius&Date)

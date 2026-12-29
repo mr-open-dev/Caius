@@ -152,13 +152,13 @@ fn Dashboard() -> impl IntoView {
     }
 }
 
-
 /// OmniRoute on Android, run on this phone in Termux or alongside other local servers.
 #[component]
 pub fn AndroidOmni() -> impl IntoView {
     let app = expect_context::<App>();
     let (running, busy, told) = (RwSignal::new(false), RwSignal::new(false), RwSignal::new(None::<String>));
-    let (models, chosen, key) = (RwSignal::new(Vec::<String>::new()), RwSignal::new("auto".to_string()), RwSignal::new(String::new()));
+    let (models, chosen, key) =
+        (RwSignal::new(Vec::<String>::new()), RwSignal::new("auto".to_string()), RwSignal::new(String::new()));
     let commands = "pkg install -y nodejs python build-essential\nnpm install -g omniroute\nomniroute";
 
     let refresh = move || {
@@ -166,8 +166,16 @@ pub fn AndroidOmni() -> impl IntoView {
             if let Ok(v) = cloud::call("local/omniroute", Some(json!({}))).await {
                 running.set(v["running"] == true);
             }
-            if let Ok(m) = cloud::call("local/models", Some(json!({"base": "http://127.0.0.1:20128/v1", "key": ""}))).await {
-                let mut list: Vec<String> = m.as_array().into_iter().flatten().filter_map(|x| x["id"].as_str().map(str::to_string)).filter(|s| s != "auto").collect();
+            if let Ok(m) =
+                cloud::call("local/models", Some(json!({"base": "http://127.0.0.1:20128/v1", "key": ""}))).await
+            {
+                let mut list: Vec<String> = m
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|x| x["id"].as_str().map(str::to_string))
+                    .filter(|s| s != "auto")
+                    .collect();
                 list.insert(0, "auto".to_string());
                 if !list.is_empty() {
                     models.set(list);
@@ -198,7 +206,11 @@ pub fn AndroidOmni() -> impl IntoView {
     };
     let copy = move |_| {
         let done = window().navigator().clipboard().write_text(commands);
-        spawn_local(async move { if wasm_bindgen_futures::JsFuture::from(done).await.is_ok() { app.toast("Copied."); } });
+        spawn_local(async move {
+            if wasm_bindgen_futures::JsFuture::from(done).await.is_ok() {
+                app.toast("Copied.");
+            }
+        });
     };
 
     view! {

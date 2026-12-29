@@ -55,14 +55,23 @@ jobs:
       - name: Fetch the interface fonts
         run: scripts/fetch-fonts.sh
 
-      - name: Build the interface
+      - name: Add the wasm target
+        working-directory: rust
+        run: rustup target add wasm32-unknown-unknown
+      - name: Test the interface crates
+        working-directory: rust
+        run: cargo test --locked -p caius-ui -p caius-wire -p caius-server -p caius-link
+      - name: Clippy the interface (wasm)
         working-directory: rust
         run: |
-          rustup target add wasm32-unknown-unknown
-          cargo test --locked -p caius-ui -p caius-wire -p caius-server -p caius-link
-          cargo clippy --locked -p caius-ui --target wasm32-unknown-unknown -- -D warnings
-          cargo xtask ui ../public/caius
-          cargo xtask server ../src/server
+          cargo clippy --locked -p caius-ui --target wasm32-unknown-unknown -- -D warnings > "$RUNNER_TEMP/clippy.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "wasm clippy failed" "$RUNNER_TEMP/clippy.log" 60; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/clippy.log"
+      - name: Build the interface files
+        working-directory: rust
+        run: cargo xtask ui ../public/caius
+      - name: Build the server interface files
+        working-directory: rust
+        run: cargo xtask server ../src/server
       - run: npm ci
       - run: npx drizzle-kit push
       - run: npm run build && npm run typecheck && npm run lint
@@ -113,8 +122,14 @@ jobs:
           cargo install cargo-ndk --locked --version 4.1.2
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           cargo ndk -t arm64-v8a -P 26 -o ../android/app/src/main/jniLibs build --locked --release -p caius-android
-      - run: ./gradlew assembleDebug --console=plain
+      # The Gradle wrapper jar is not in the repository, so use the Gradle version that the wrapper names (8.11.1), as the mobile release does.
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      - name: Build the debug app
         working-directory: android
+        run: |
+          gradle assembleDebug --console=plain > "$RUNNER_TEMP/gradle.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Android build failed" "$RUNNER_TEMP/gradle.log" 60; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/gradle.log"
       - uses: actions/upload-artifact@v4
         with: { name: caius-debug-apk, path: android/app/build/outputs/apk/debug/app-arm64-v8a-debug.apk }
 
@@ -123,9 +138,15 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: EmbarkStudios/cargo-deny-action@v2
-        with: { manifest-path: rust/Cargo.toml }
+      - uses: taiki-e/install-action@v2
+        with: { tool: cargo-deny }
+      - name: Check licences, advisories and bans
+        working-directory: rust
+        run: |
+          cargo deny check > "$RUNNER_TEMP/deny.log" 2>&1 || { grep -E "RUSTSEC|error\[|warning\[|advisory|Solution" "$RUNNER_TEMP/deny.log" > "$RUNNER_TEMP/deny-ids.log"; python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "cargo-deny failed" "$RUNNER_TEMP/deny-ids.log" 60; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/deny.log"
       - name: Check the workflow files
         run: |
           curl -sSfL https://github.com/rhysd/actionlint/releases/download/v1.7.7/actionlint_1.7.7_linux_amd64.tar.gz | tar xz actionlint
-          ./actionlint
+          ./actionlint > "$RUNNER_TEMP/actionlint.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "actionlint failed" "$RUNNER_TEMP/actionlint.log" 60; exit 1; }
+          cat "$RUNNER_TEMP/actionlint.log"

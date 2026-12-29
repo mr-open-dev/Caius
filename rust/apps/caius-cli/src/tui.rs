@@ -16,11 +16,54 @@ use serde_json::Value;
 use std::time::{Duration, Instant};
 use unicode_width::UnicodeWidthChar;
 
+const CONNECT: &str = "Connect a model. Run this in another terminal, then type caius stop here:\n\
+  caius provider add local --kind ollama --url http://127.0.0.1:11434 --model MODEL\n\
+  caius provider add claude --kind anthropic --url https://api.anthropic.com --model MODEL --key-env ANTHROPIC_API_KEY\n\
+A key is never typed into a file: export the variable first (for example export ANTHROPIC_API_KEY=...).";
+
+/// Commands that run the same subcommand of `caius`, so the terminal view accepts what the README lists.
+const CLI_COMMANDS: &[&str] = &[
+    "/provider",
+    "/mcp",
+    "/skill",
+    "/doctor",
+    "/stop",
+    "/device",
+    "/remote",
+    "/project",
+    "/routine",
+    "/session",
+    "/artifact",
+    "/export",
+    "/decision",
+];
+
+/// Runs `caius` with these arguments and returns what it printed. No shell, and no input, so it cannot wait for a prompt.
+async fn run_cli(args: Vec<String>) -> String {
+    let out = tokio::task::spawn_blocking(move || {
+        let exe = std::env::current_exe()?;
+        std::process::Command::new(exe).args(&args).stdin(std::process::Stdio::null()).output()
+    })
+    .await;
+    match out {
+        Ok(Ok(o)) => {
+            let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            let t = clean(text.trim());
+            if t.is_empty() { "Done.".into() } else { t }
+        }
+        Ok(Err(e)) => format!("Could not run caius: {e}"),
+        Err(e) => format!("Could not run caius: {e}"),
+    }
+}
+
 const HELP: &str = "\
 /plan TEXT    investigate and plan, change nothing
 /attach FILE  add an image or text file     /edit TEXT    replace your last message in a new branch
 /diff         show what changed            /undo [FILE]  put files back
 /model P M    provider and model           /mode         new session, chat or code
+/connect      how to add a model
+/provider, /mcp, /skill, /doctor, /stop, /device, /remote, /project, /routine, /session, /artifact, /export, /decision
+                same as the caius command, e.g. /mcp add --url URL
 /level L      ask, auto or full            /permissions  show level and rules
 /trust        trust this folder            /fork         branch this session
 /bg           leave it running, start new  /sessions     list sessions
@@ -53,6 +96,10 @@ struct App {
     level: Level,
     link: &'static str,
     items: Vec<Item>,
+    /// The flame above the logo on the empty screen.
+    fire: crate::fire::Fire,
+    /// Whether the flame moves. It stays still when NO_COLOR is set.
+    flame: bool,
     card: Option<Card>,
     /// Keys are ignored for a moment, so typing cannot answer a card that just appeared.
     card_since: Instant,
@@ -404,6 +451,24 @@ impl App {
                     self.items.push(Item::Report(usage(&v)));
                 }
             }
+            "/connect" => {
+                let mut text = String::from(CONNECT);
+                if let Some(v) = self.ask(M::ProviderList).await {
+                    let names: Vec<&str> = v["providers"].as_array().into_iter().flatten().filter_map(|p| p["name"].as_str()).collect();
+                    if names.is_empty() {
+                        text.push_str("\nNo model is added yet.");
+                    } else {
+                        text.push_str(&format!("\nAdded now: {}. Use one with /model PROVIDER MODEL.", names.join(", ")));
+                    }
+                }
+                self.items.push(Item::Report(text));
+            }
+            _ if CLI_COMMANDS.contains(&cmd) => {
+                let mut args = vec![cmd[1..].to_string()];
+                args.extend(arg.split_whitespace().map(String::from));
+                let out = run_cli(args).await;
+                self.items.push(Item::Report(out));
+            }
             _ => self.note(format!("There is no command {cmd}. Type /help for the list.")),
         }
     }
@@ -557,6 +622,13 @@ impl App {
     fn lines(&self, w: usize) -> Vec<Line<'static>> {
         let dim = Style::new().add_modifier(Modifier::DIM);
         let mut out: Vec<Line> = vec![];
+        if self.items.is_empty() && self.flame {
+            for row in self.fire.rows() {
+                let mut spans = vec![Span::raw("  ")];
+                spans.extend(row.spans);
+                out.push(Line::from(spans));
+            }
+        }
         let mut push = |text: &str, first: &str, rest: &str, st: Style| {
             for (i, l) in wrap(text, w.saturating_sub(first.chars().count())).into_iter().enumerate() {
                 out.push(Line::from(vec![
@@ -566,6 +638,11 @@ impl App {
             }
         };
         if self.items.is_empty() {
+            let title = Style::new().bold();
+            for l in crate::fire::WORD {
+                push(l, "  ", "  ", title);
+            }
+            push("one assistant for chat and code, on your own computer.", "  ", "  ", dim);
             let place =
                 if self.cwd.is_empty() { "Conversation only.".into() } else { format!("Working in {}", self.cwd) };
             push(&format!("{place}\nAsk something, or type /help."), "  ", "  ", dim);
@@ -864,6 +941,8 @@ pub async fn run(
         pending: vec![],
         others: 0,
         quit: false,
+        fire: crate::fire::Fire::new(),
+        flame: std::env::var_os("NO_COLOR").is_none(),
     };
     a.open(&session).await?;
     if let Some(p) = prompt {
@@ -873,6 +952,9 @@ pub async fn run(
     let _ = crossterm::execute!(std::io::stdout(), EnableBracketedPaste);
     let mut keys = EventStream::new();
     let mut tick = tokio::time::interval(Duration::from_millis(500));
+    // The flame moves about fourteen times a second, only while the empty screen is shown.
+    let mut flame = tokio::time::interval(Duration::from_millis(70));
+    flame.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut ticks = 0u32;
     let r = loop {
         if let Err(e) = term.draw(|f| a.draw(f)) {
@@ -911,6 +993,7 @@ pub async fn run(
                     }
                 }
             },
+            _ = flame.tick(), if a.items.is_empty() && a.flame => a.fire.step(),
             _ = tick.tick() => {
                 ticks += 1;
                 if ticks.is_multiple_of(10) && remote.is_none() && let Ok(v) = a.c.ask(M::Status).await {

@@ -48,7 +48,7 @@ jobs:
         if: always()
         run: |
           ls -la /tmp/caius-recording 2>/dev/null || true
-          cat /tmp/http.log 2>/dev/null | tail -20 || true
+          tail -20 /tmp/http.log 2>/dev/null || true
           ffmpeg -version | head -1 || true
       - uses: actions/upload-artifact@v4
         if: always()

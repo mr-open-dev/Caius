@@ -1,6 +1,7 @@
 //! `caius`: terminal interface and command line client.
 #![forbid(unsafe_code)]
 
+mod fire;
 mod print;
 mod tui;
 
@@ -386,7 +387,7 @@ fn main() {
         }
         return;
     }
-    let code = match tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() {
+    let code = match tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build() {
         Ok(rt) => rt.block_on(async { real_main(cli).await }),
         Err(e) => Err(e.into()),
     };

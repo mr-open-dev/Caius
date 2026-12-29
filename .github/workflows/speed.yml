@@ -1,0 +1,245 @@
+name: Speed (Caius vs Claude Code)
+
+# Measures start-up and reply time on a GitHub runner with fast-anything.
+# Both tools get the same prompt and the same fixed reply from a local model server (scripts/bench).
+# Runs on pushes that touch the benchmark or the Rust code. By hand: Actions → Speed → Run workflow (once it is on main).
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/speed.yml"
+      - "scripts/bench/**"
+      - "rust/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: speed-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  speed:
+    name: Measure start-up and reply time
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # fast-anything refuses a workload that leaves untracked files in the checkout,
+      # so every result file goes here, outside the repository.
+      - name: Choose the results folder
+        run: echo "OUT=$RUNNER_TEMP/speed" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust }
+
+      - name: Build Caius (release)
+        run: cargo build --release --locked -p caius-cli
+        working-directory: rust
+
+      # fast-anything 4.0.1 needs Node 24.14 or newer. Pinned, so the numbers stay comparable between runs.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install the tools under test
+        run: |
+          npm install -g @el4cteo/fast-anything@4.0.1 @anthropic-ai/claude-code@2.1.358
+          fast-anything --version
+          claude --version
+          rust/target/release/caius --version
+
+      - name: Check the machine
+        run: |
+          mkdir -p "$OUT"
+          fast-anything doctor > "$OUT/doctor.txt" 2>&1 || true
+          cat "$OUT/doctor.txt"
+          nproc
+          grep -m1 'model name' /proc/cpuinfo || true
+
+      # Plain run first: if the benchmark itself is broken, this step says so without fast-anything in the way.
+      - name: Measure once without fast-anything (checks the benchmark itself)
+        run: |
+          python3 scripts/bench/measure.py --caius "$PWD/rust/target/release/caius" \
+            --claude "$(command -v claude)" --runs 3 --out "$OUT/check" > "$OUT/check.txt" 2>&1 \
+            || { tail -n 40 "$OUT/check.txt" | sed 's/^/::error::/'; exit 1; }
+          cat "$OUT/check.txt"
+
+      - name: Measure with fast-anything
+        run: |
+          set +e
+          fast-anything resources -- python3 scripts/bench/measure.py \
+            --caius "$PWD/rust/target/release/caius" \
+            --claude "$(command -v claude)" \
+            --runs 11 --out "$OUT/results" > "$OUT/fast-anything.txt" 2>&1
+          status=$?
+          cat "$OUT/fast-anything.txt"
+          if [ $status -ne 0 ]; then tail -n 40 "$OUT/fast-anything.txt" | sed 's/^/::error::/'; fi
+          exit $status
+
+      # The results are also shown in the run summary, because the raw logs are not always downloadable.
+      - name: Show the results in the run summary
+        if: always()
+        run: |
+          # Each row also goes to an annotation, which is visible on the run page without logs.
+          if [ -f "$OUT/results/results.json" ]; then
+            python3 scripts/bench/annotate.py "$OUT/results/results.json"
+          fi
+          {
+            if [ -f "$OUT/results/summary.md" ]; then cat "$OUT/results/summary.md"; fi
+            echo "## fast-anything output"
+            echo '```'
+            tail -c 30000 "$OUT/fast-anything.txt" 2>/dev/null || echo "(no output)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: speed-results
+          path: ${{ runner.temp }}/speed
+          if-no-files-found: warn
+
+  desktop:
+    name: Desktop app start-up and memory (Caius vs Claude Desktop)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choose the results folder
+        run: echo "OUT=$RUNNER_TEMP/speed" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust }
+
+      - name: Install the desktop libraries and the screen tools
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev xvfb xdotool
+
+      - name: Fetch the interface fonts
+        run: scripts/fetch-fonts.sh
+
+      - name: Build the interface
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo xtask ui > "$RUNNER_TEMP/ui.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Interface build failed" "$RUNNER_TEMP/ui.log" 40; exit 1; }
+          tail -n 5 "$RUNNER_TEMP/ui.log"
+        working-directory: rust
+
+      - name: Build the Caius desktop app (release)
+        run: |
+          cargo build --release --locked -p caius-app > "$RUNNER_TEMP/app.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Desktop build failed" "$RUNNER_TEMP/app.log" 40; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/app.log"
+        working-directory: rust
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install fast-anything (pinned, as in the CLI job)
+        run: |
+          npm install -g @el4cteo/fast-anything@4.0.1
+          fast-anything --version
+
+      - name: Install Claude Desktop (Linux beta)
+        run: |
+          sudo curl -fsSLo /usr/share/keyrings/claude-desktop-archive-keyring.asc https://downloads.claude.ai/claude-desktop/key.asc
+          echo "deb [signed-by=/usr/share/keyrings/claude-desktop-archive-keyring.asc] https://downloads.claude.ai/claude-desktop/apt/stable stable main" | sudo tee /etc/apt/sources.list.d/claude-desktop.list
+          sudo apt-get update && sudo apt-get install -y claude-desktop
+          command -v claude-desktop
+
+      - name: Start a virtual screen
+        run: |
+          setsid Xvfb :99 -screen 0 1280x900x24 -nolisten tcp > "$RUNNER_TEMP/xvfb.log" 2>&1 < /dev/null &
+          echo "DISPLAY=:99" >> "$GITHUB_ENV"
+          for _ in $(seq 1 30); do
+            if DISPLAY=:99 xdotool getdisplaygeometry 2>/dev/null; then exit 0; fi
+            sleep 1
+          done
+          python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Virtual screen did not start" "$RUNNER_TEMP/xvfb.log" 30
+          exit 1
+
+      - name: Measure Caius desktop with fast-anything
+        run: |
+          mkdir -p "$OUT"
+          set +e
+          fast-anything resources -- python3 scripts/bench/desktop.py \
+            --app "$PWD/rust/target/release/caius-app" --title Caius --match caius-app \
+            --label "caius desktop" --out "$OUT/desktop" > "$OUT/fast-anything-caius-desktop.txt" 2>&1
+          status=$?
+          cat "$OUT/fast-anything-caius-desktop.txt"
+          if [ $status -ne 0 ]; then tail -n 40 "$OUT/fast-anything-caius-desktop.txt" | sed 's/^/::error::/'; fi
+          exit $status
+
+      - name: Measure Claude Desktop with fast-anything
+        run: |
+          set +e
+          fast-anything resources -- python3 scripts/bench/desktop.py \
+            --app "$(command -v claude-desktop)" --title Claude --match claude \
+            --label "claude desktop" --out "$OUT/desktop" > "$OUT/fast-anything-claude-desktop.txt" 2>&1
+          status=$?
+          cat "$OUT/fast-anything-claude-desktop.txt"
+          if [ $status -ne 0 ]; then tail -n 40 "$OUT/fast-anything-claude-desktop.txt" | sed 's/^/::error::/'; fi
+          exit $status
+
+      - name: Show the desktop results
+        if: always()
+        run: |
+          if ls "$OUT"/desktop/*.json >/dev/null 2>&1; then
+            python3 scripts/bench/annotate.py "$OUT"/desktop/*.json
+          fi
+          {
+            echo "## Desktop apps"
+            echo '```'
+            tail -c 20000 "$OUT/fast-anything-caius-desktop.txt" 2>/dev/null || true
+            tail -c 20000 "$OUT/fast-anything-claude-desktop.txt" 2>/dev/null || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the desktop results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-results
+          path: ${{ runner.temp }}/speed
+          if-no-files-found: warn
+
+  report:
+    name: Benchmark report (BENCHMARK.md)
+    needs: [speed, desktop]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the CLI results
+        uses: actions/download-artifact@v4
+        with: { name: speed-results, path: report-in/speed }
+        continue-on-error: true
+      - name: Get the desktop results
+        uses: actions/download-artifact@v4
+        with: { name: desktop-results, path: report-in/desktop }
+        continue-on-error: true
+      - name: Write BENCHMARK.md
+        run: |
+          mkdir -p report-out
+          python3 scripts/bench/report.py report-out/BENCHMARK.md report-in
+          cat report-out/BENCHMARK.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the report
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-report
+          path: report-out
+          if-no-files-found: error

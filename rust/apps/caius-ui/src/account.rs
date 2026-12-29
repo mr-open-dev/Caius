@@ -293,7 +293,11 @@ async fn local_models(p: &Provider) -> Result<Value, String> {
 
 /// Save a server of this device with the models it lists.
 pub async fn add_local(app: App, name: &str, port: u16, key: String, through_link: bool) -> Result<(), String> {
-    let base = if through_link && !bridge::android() { format!("{LINK}/local/{port}/v1") } else { format!("http://127.0.0.1:{port}/v1") };
+    let base = if through_link && !bridge::android() {
+        format!("{LINK}/local/{port}/v1")
+    } else {
+        format!("http://127.0.0.1:{port}/v1")
+    };
     let mut p = Provider {
         id: String::new(),
         name: name.into(),
@@ -437,7 +441,18 @@ fn LocalAi() -> impl IntoView {
             if bridge::android() {
                 match cloud::call("local/scan", Some(json!({}))).await {
                     Ok(v) => {
-                        out = v["servers"].as_array().into_iter().flatten().map(|s| (s["name"].as_str().unwrap_or("Server").to_string(), s["port"].as_u64().unwrap_or(11434) as u16, false)).collect();
+                        out = v["servers"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|s| {
+                                (
+                                    s["name"].as_str().unwrap_or("Server").to_string(),
+                                    s["port"].as_u64().unwrap_or(11434) as u16,
+                                    false,
+                                )
+                            })
+                            .collect();
                         if out.is_empty() {
                             told.set(Some("No local AI server answered on this phone. Start Ollama or llama.cpp on this device (for example in Termux on port 11434), or type its address below.".into()));
                         }
@@ -486,7 +501,7 @@ fn LocalAi() -> impl IntoView {
         <section class="rows-card" aria-label="Local AI">
             <div class="acc-row"><span class="acc-icon"><Icon name="route"/></span>
                 <span class="acc-text"><strong>"OmniRoute"</strong><small>{move || if omni() { "Running on this device" } else { "Free models from many companies behind one address. Set up with one tap." }}</small></span>
-                <button class="pill go" on:click=move |_| app.sheet.set(Some(Sheet::Omni))>{move || if bridge::android() { "Open".to_string() } else if omni() { "Open".to_string() } else { "Set up".to_string() }}</button></div>
+                <button class="pill go" on:click=move |_| app.sheet.set(Some(Sheet::Omni))>{move || if bridge::android() || omni() { "Open".to_string() } else { "Set up".to_string() }}</button></div>
             <div class="acc-row"><span class="acc-icon"><Icon name="chip"/></span>
                 <span class="acc-text"><strong>"Ollama, LM Studio and others"</strong><small>"Models that run on this device. Your chats stay here."</small></span>
                 <button class="pill" disabled=busy on:click=scan>{move || if busy.get() { "Looking\u{2026}" } else { "Find" }}</button></div>
@@ -571,7 +586,8 @@ pub fn Custom(key: String, #[prop(optional)] preset: Option<(Format, &'static st
     let app = expect_context::<App>();
     let (f0, n0, b0) = preset.unwrap_or((Format::OpenaiChat, "", ""));
     let format = RwSignal::new(f0);
-    let (name, base, key_now) = (RwSignal::new(n0.to_string()), RwSignal::new(b0.to_string()), RwSignal::new(key.clone()));
+    let (name, base, key_now) =
+        (RwSignal::new(n0.to_string()), RwSignal::new(b0.to_string()), RwSignal::new(key.clone()));
     let (model, context) = (RwSignal::new(String::new()), RwSignal::new(String::new()));
     let (shown, more, busy) = (RwSignal::new(false), RwSignal::new(false), RwSignal::new(false));
     let told = RwSignal::new(None::<String>);
@@ -812,11 +828,15 @@ fn android_plan(id: &'static str) -> AnyView {
 
     let save_key = move |_| {
         let k = key.get_untracked().trim().to_string();
-        if k.is_empty() || busy.get_untracked() { return; }
+        if k.is_empty() || busy.get_untracked() {
+            return;
+        }
         busy.set(true);
         told.set(None);
         spawn_local(async move {
-            let r = cloud::call("ai/add", Some(json!({"format": format, "name": maker, "base": default_base, "key": k}))).await;
+            let r =
+                cloud::call("ai/add", Some(json!({"format": format, "name": maker, "base": default_base, "key": k})))
+                    .await;
             busy.set(false);
             match r {
                 Ok(v) => {
@@ -862,7 +882,9 @@ fn android_plan(id: &'static str) -> AnyView {
         move |_| {
             copied.set(true);
             let done = window().navigator().clipboard().write_text(&cmd);
-            spawn_local(async move { let _ = wasm_bindgen_futures::JsFuture::from(done).await; });
+            spawn_local(async move {
+                let _ = wasm_bindgen_futures::JsFuture::from(done).await;
+            });
         }
     };
 

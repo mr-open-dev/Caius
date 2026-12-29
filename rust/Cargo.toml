@@ -6,10 +6,10 @@ members = ["crates/*", "apps/*"]
 default-members = ["crates/*", "apps/caiusd", "apps/caius-cli"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.95"
-license = "MIT OR Apache-2.0"
+license = "MIT"
 publish = false
 
 [workspace.lints.clippy]
@@ -98,7 +98,10 @@ wiremock = "0.6.5"
 debug = 0
 [profile.release]
 strip = "debuginfo"
-lto = "thin"
+# Smaller code means fewer pages of the program are loaded into memory, so this also lowers memory use.
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
 # The interface travels over the network, so its size counts more than its speed.
 [profile.release.package.caius-ui]
 opt-level = "s"

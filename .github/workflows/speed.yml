@@ -65,6 +65,7 @@ jobs:
 
       - name: Measure with fast-anything
         run: |
+          set +e
           fast-anything resources -- python3 scripts/bench/measure.py \
             --caius "$PWD/rust/target/release/caius" \
             --claude "$(command -v claude)" \

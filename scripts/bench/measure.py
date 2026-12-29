@@ -172,7 +172,8 @@ def main():
             lines.append(f"| {r['workload']} | {r['median_ms']} ms | {r['min_ms']} ms | {r['max_ms']} ms | {r['runs']} |")
         text = "\n".join(lines) + "\n"
         (out / "summary.md").write_text(text)
-        print(text)
+        # The table goes to the results files. Stdout stays the same on every run, which fast-anything requires.
+        print(f"Benchmark finished: {args.runs} runs of each workload. Results are in {out}.")
         summary = os.environ.get("GITHUB_STEP_SUMMARY")
         if summary:
             with open(summary, "a") as f:

@@ -89,7 +89,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 17px; height: 17px;
 .host { position: relative; } .user { padding-top: 7px; }
 .who { display: flex; align-items: center; gap: 9px; max-width: 218px; padding: 4px 9px 4px 6px; border: 0; border-radius: 9px; background: none; } .who:hover { background: var(--tile-hover); } .who .ico { width: 15px; height: 15px; }
 .face { width: 27px; height: 27px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: var(--face); color: var(--face-ink); font-weight: 600; font-size: 12.5px; }
-.rail .side { width: 54px; } .rail .side .text, .rail .side .logo, .rail .recent > *, .rail .who .ico { display: none; } .rail .side-top { justify-content: center; padding: 0; } .rail .nav { justify-content: center; padding: 0; } .rail .who { padding: 4px; }
+.rail .side { width: 54px; } .rail .side .text, .rail .side .logo, .rail .recent > *, .rail .who .ico { display: none; } .rail .side .pop .text { display: revert; } .rail .side-top { justify-content: center; padding: 0; } .rail .nav { justify-content: center; padding: 0; } .rail .who { padding: 4px; }
 
 /* Menus, dialogs and notes */
 .scrim { position: fixed; inset: 0; z-index: 30; }

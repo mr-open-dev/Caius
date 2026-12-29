@@ -360,7 +360,8 @@ impl Net {
     pub fn deliver(&self, page: &Url, wanted: Vec<Wanted>) -> Vec<String> {
         // Six connections to one host at most, as Chrome does, and 24 in all. More than that makes a server's
         // queue of waiting connections overflow, and the client then waits a second for each retry.
-        let hosts: std::collections::HashSet<String> = wanted.iter().filter_map(|w| w.url.host_str().map(str::to_string)).collect();
+        let hosts: std::collections::HashSet<String> =
+            wanted.iter().filter_map(|w| w.url.host_str().map(str::to_string)).collect();
         let threads = (6 * hosts.len().max(1)).min(24);
         let jobs: Vec<Mutex<Option<Wanted>>> = wanted.into_iter().map(|w| Mutex::new(Some(w))).collect();
         let next = AtomicUsize::new(0);
@@ -382,7 +383,10 @@ impl Net {
                                 let shown = w.url.to_string();
                                 w.done(l.bytes);
                                 if std::env::var_os("CAIUS_TRACE").is_some() {
-                                    eprintln!("trace: handed over {:.1} ms, {shown}", t1.elapsed().as_secs_f64() * 1000.0);
+                                    eprintln!(
+                                        "trace: handed over {:.1} ms, {shown}",
+                                        t1.elapsed().as_secs_f64() * 1000.0
+                                    );
                                 }
                             }
                             Ok(l) => {

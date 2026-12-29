@@ -1,0 +1,81 @@
+name: Desktop app tour (screen recording)
+
+# Builds the Linux desktop app, runs it on a virtual screen, records the screen,
+# and saves screenshots. Start it by hand: Actions → Desktop app tour → Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tour:
+    name: Record the Linux desktop app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust }
+
+      - name: Install the desktop libraries and the screen tools
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev xvfb xdotool ffmpeg imagemagick
+
+      - name: Fetch the interface fonts
+        run: scripts/fetch-fonts.sh
+
+      - name: Build the interface
+        working-directory: rust
+        run: cargo xtask ui
+
+      - name: Build the desktop app
+        working-directory: rust
+        run: cargo build --release --locked -p caius-app
+
+      - name: Start the virtual screen and start recording
+        run: |
+          mkdir -p "$RUNNER_TEMP/tour"
+          setsid Xvfb :99 -screen 0 1280x900x24 -nolisten tcp > "$RUNNER_TEMP/tour/xvfb.log" 2>&1 < /dev/null &
+          sleep 3
+          DISPLAY=:99 setsid ffmpeg -y -f x11grab -video_size 1280x900 -framerate 15 -i :99.0 \
+            -c:v libx264 -preset veryfast -pix_fmt yuv420p "$RUNNER_TEMP/tour/screen.mp4" \
+            > "$RUNNER_TEMP/tour/ffmpeg.log" 2>&1 < /dev/null &
+          sleep 2
+
+      - name: Start the desktop app and take the first screenshots
+        run: |
+          T="$RUNNER_TEMP/tour"
+          DISPLAY=:99 setsid rust/target/release/caius-app > "$T/app.log" 2>&1 < /dev/null &
+          for i in $(seq 1 90); do
+            if DISPLAY=:99 xdotool search --name '^Caius$' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          WIN=$(DISPLAY=:99 xdotool search --name '^Caius$' | head -1)
+          echo "window: $WIN"
+          DISPLAY=:99 xdotool windowsize "$WIN" 1280 900 windowmove "$WIN" 0 0 || true
+          sleep 20
+          DISPLAY=:99 import -window root "$T/01-start.png"
+          sleep 10
+          DISPLAY=:99 import -window root "$T/02-start-later.png"
+
+      - name: Stop the recording and the app
+        if: always()
+        run: |
+          pkill -INT -f "x11grab" || true
+          sleep 5
+          pkill -f "caius-app" || true
+          pkill -f "Xvfb :99" || true
+          ls -la "$RUNNER_TEMP/tour" || true
+
+      - name: Keep the tour
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-tour
+          path: ${{ runner.temp }}/tour
+          if-no-files-found: warn

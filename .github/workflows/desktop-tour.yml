@@ -4,6 +4,9 @@ name: Desktop app tour (screen recording)
 # and saves screenshots. Start it by hand: Actions → Desktop app tour → Run workflow.
 on:
   workflow_dispatch:
+  push:
+    branches: [arena/b8db6ac7-caius]
+    paths: [".github/workflows/desktop-tour.yml"]
 
 permissions:
   contents: read

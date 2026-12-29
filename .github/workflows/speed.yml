@@ -216,3 +216,30 @@ jobs:
           name: desktop-results
           path: ${{ runner.temp }}/speed
           if-no-files-found: warn
+
+  report:
+    name: Benchmark report (BENCHMARK.md)
+    needs: [speed, desktop]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the CLI results
+        uses: actions/download-artifact@v4
+        with: { name: speed-results, path: report-in/speed }
+        continue-on-error: true
+      - name: Get the desktop results
+        uses: actions/download-artifact@v4
+        with: { name: desktop-results, path: report-in/desktop }
+        continue-on-error: true
+      - name: Write BENCHMARK.md
+        run: |
+          mkdir -p report-out
+          python3 scripts/bench/report.py report-out/BENCHMARK.md report-in
+          cat report-out/BENCHMARK.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the report
+        uses: actions/upload-artifact@v4
+        with:
+          name: benchmark-report
+          path: report-out
+          if-no-files-found: error

@@ -70,8 +70,8 @@ jobs:
           DISPLAY=:99 import -window root "$T/01-start.png"
           sleep 10
           DISPLAY=:99 import -window root "$T/02-start-later.png"
-          # The Plugins icon in the sidebar (about 24, 181 inside the window).
-          DISPLAY=:99 xdotool mousemove --window "$WIN" 24 181 click 1 || true
+          # The Plugins item in the sidebar (about 24, 216 inside the window; Artifacts sits at 181).
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 70 216 click 1 || true
           sleep 8
           DISPLAY=:99 import -window root "$T/03-plugins.png"
 

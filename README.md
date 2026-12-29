@@ -152,7 +152,7 @@ Each search shows its words and asks first, unless full access is on.
 
 ## Speed and memory
 
-Caius is 2 to 4.2 times faster than Claude Code and uses 63% to 93% less memory than Claude Code. These numbers come from GitHub Actions, measured with [fast-anything](https://github.com/EL4CTEO/fast-anything) on the same workload. Run `2026-12-29`, medians:
+Caius is 2 to 4.2 times faster than Claude Code and uses 68% to 93% less memory than Claude Code. These numbers come from GitHub Actions, measured with [fast-anything](https://github.com/EL4CTEO/fast-anything) on the same workload. Run `2026-12-29`, medians:
 
 | | Caius | Claude Code / Claude Desktop |
 |---|---:|---:|

@@ -1,0 +1,29 @@
+# One-off: formats the Rust workspace and updates Cargo.lock after new crates were added,
+# then commits the result to the branch. Run it by hand with workflow_dispatch.
+name: Sync Rust formatting and lockfile
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - run: rustup toolchain install stable --profile minimal -c rustfmt
+      - run: cargo fmt --all
+        working-directory: rust
+      - run: cargo metadata --format-version 1 >/dev/null
+        working-directory: rust
+      - name: Commit the changes
+        run: |
+          if git diff --quiet; then echo "nothing to change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Format and update Cargo.lock for the new crates"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

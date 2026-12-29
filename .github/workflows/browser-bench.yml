@@ -145,6 +145,21 @@ jobs:
             "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "$u" -o "$OUT/b.png" --scripts off --time >> "$OUT/breakdown.txt" 2>&1
           done
           python3 browser/bench/external.py "$SITE" >> "$OUT/breakdown.txt" 2>&1
+          # Second run: every other host points at this machine, where nothing listens, so a missing file fails at once.
+          # If the time drops, the network was the cost. /etc/hosts is restored afterwards.
+          python3 browser/bench/external.py "$SITE" --hosts > "$OUT/external-hosts.txt"
+          sudo cp /etc/hosts "$OUT/hosts.backup"
+          while read -r h; do echo "127.0.0.1 $h" | sudo tee -a /etc/hosts > /dev/null; done < "$OUT/external-hosts.txt"
+          echo "== with the other hosts refused locally" >> "$OUT/breakdown.txt"
+          for u in \
+            "http://127.0.0.1:8099/news.ycombinator.com/index.html" \
+            "http://127.0.0.1:8099/docs.rs/serde/latest/serde/index.html" \
+            "http://127.0.0.1:8099/www.rust-lang.org/index.html" \
+            "http://127.0.0.1:8099/en.wikipedia.org/wiki/Rust_(programming_language).html"; do
+            echo "== $u" >> "$OUT/breakdown.txt"
+            "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "$u" -o "$OUT/b.png" --scripts off --time >> "$OUT/breakdown.txt" 2>&1
+          done
+          sudo cp "$OUT/hosts.backup" /etc/hosts
           pkill -f "http.server 8099" || true
           cat "$OUT/breakdown.txt"
           exit 0

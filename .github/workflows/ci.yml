@@ -62,7 +62,9 @@ jobs:
         run: cargo test --locked -p caius-ui -p caius-wire -p caius-server -p caius-link
       - name: Clippy the interface (wasm)
         working-directory: rust
-        run: cargo clippy --locked -p caius-ui --target wasm32-unknown-unknown -- -D warnings
+        run: |
+          cargo clippy --locked -p caius-ui --target wasm32-unknown-unknown -- -D warnings > "$RUNNER_TEMP/clippy.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "wasm clippy failed" "$RUNNER_TEMP/clippy.log" 60; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/clippy.log"
       - name: Build the interface files
         working-directory: rust
         run: cargo xtask ui ../public/caius
@@ -134,7 +136,7 @@ jobs:
       - name: Check licences, advisories and bans
         working-directory: rust
         run: |
-          cargo deny check > "$RUNNER_TEMP/deny.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "cargo-deny failed" "$RUNNER_TEMP/deny.log" 60; exit 1; }
+          cargo deny check > "$RUNNER_TEMP/deny.log" 2>&1 || { grep -E "RUSTSEC|error\[|warning\[|advisory|Solution" "$RUNNER_TEMP/deny.log" > "$RUNNER_TEMP/deny-ids.log"; python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "cargo-deny failed" "$RUNNER_TEMP/deny-ids.log" 60; exit 1; }
           tail -n 3 "$RUNNER_TEMP/deny.log"
       - name: Check the workflow files
         run: |

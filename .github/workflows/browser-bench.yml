@@ -1,0 +1,134 @@
+# Measures the Caius browser against Chrome on GitHub runners with fast-anything 4.0.1.
+# Pages are saved once per run, then served from this machine, so the network does not change the numbers.
+name: Browser speed and memory (Caius vs Chrome)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/browser-bench.yml"
+      - "browser/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-bench-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  bench:
+    name: Measure the browser against Chrome
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choose the results folder
+        run: |
+          echo "OUT=$RUNNER_TEMP/browser-bench" >> "$GITHUB_ENV"
+          echo "SITE=$RUNNER_TEMP/browser-bench/site" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/browser-bench/site"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: browser }
+
+      - name: Build the Caius browser (release)
+        run: cargo build --release --locked -p caius-browser
+        working-directory: browser
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install fast-anything and Chrome
+        run: |
+          npm install -g @el4cteo/fast-anything@4.0.1 playwright
+          fast-anything --version
+          playwright install --with-deps chromium chromium-headless-shell > "$OUT/playwright-install.txt" 2>&1 \
+            || { tail -n 30 "$OUT/playwright-install.txt" | sed 's/^/::error::/'; exit 1; }
+          echo "CHROME=$(find ~/.cache/ms-playwright -maxdepth 4 -type f -name chrome | head -1)" >> "$GITHUB_ENV"
+          echo "HEADLESS=$(find ~/.cache/ms-playwright -maxdepth 4 -type f -name chrome-headless-shell | head -1)" >> "$GITHUB_ENV"
+
+      - name: Save the test pages
+        run: |
+          mkdir -p "$OUT"
+          for u in \
+            https://news.ycombinator.com/ \
+            https://docs.rs/serde/latest/serde/ \
+            https://www.rust-lang.org/ \
+            https://en.wikipedia.org/wiki/Rust_(programming_language); do
+            wget -q -E -H -k -p --timeout=30 --tries=2 -P "$SITE" "$u" || echo "::warning::could not save $u"
+          done
+          du -sh "$SITE" | tee "$OUT/site-size.txt"
+
+      - name: Check the machine
+        run: |
+          fast-anything doctor > "$OUT/doctor.txt" 2>&1 || true
+          nproc | tee "$OUT/machine.txt"
+          grep -m1 'model name' /proc/cpuinfo | tee -a "$OUT/machine.txt" || true
+          free -m | tee -a "$OUT/machine.txt"
+
+      # Interleaved runs: the Caius browser and Chrome take turns on each page.
+      - name: Compare with Chrome (interleaved, 5 runs, median)
+        run: |
+          python3 browser/bench/compare.py "$SITE" "browser/target/release/caius-browser" "$CHROME" "$HEADLESS" 5 \
+            > "$OUT/compare.txt" 2>&1 || { tail -n 40 "$OUT/compare.txt" | sed 's/^/::error::/'; exit 1; }
+          cat "$OUT/compare.txt"
+
+      # fast-anything measures each program on its own, the way the Caius speed run does.
+      - name: Measure with fast-anything
+        run: |
+          set +e
+          cd "$SITE" && python3 -m http.server 8099 >/dev/null 2>&1 &
+          sleep 2
+          mkdir -p "$OUT/fa-repo" && cd "$OUT/fa-repo"
+          git init -q && echo "benchmark" > README.md && git add -A && git -c user.email=b@b.c -c user.name=bench commit -qm x
+          pages=(
+            "Hacker News|http://127.0.0.1:8099/news.ycombinator.com/index.html"
+            "docs.rs serde|http://127.0.0.1:8099/docs.rs/serde/latest/serde/index.html"
+            "rust-lang.org|http://127.0.0.1:8099/www.rust-lang.org/index.html"
+            "Wikipedia Rust|http://127.0.0.1:8099/en.wikipedia.org/wiki/Rust_(programming_language).html"
+          )
+          : > "$OUT/fast-anything.txt"
+          for p in "${pages[@]}"; do
+            name=${p%%|*}; url=${p#*|}
+            echo "== $name" | tee -a "$OUT/fast-anything.txt"
+            echo "-- Caius browser, scripts off" | tee -a "$OUT/fast-anything.txt"
+            fast-anything resources --runs 5 -- "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "$url" -o "$OUT/caius.png" --scripts off 2>&1 \
+              | tee -a "$OUT/fast-anything.txt" | grep -E "Elapsed|Peak memory|Output checks" | sed 's/^/   /'
+            echo "-- Chrome headless shell" | tee -a "$OUT/fast-anything.txt"
+            fast-anything resources --runs 5 -- "$HEADLESS" --no-sandbox --hide-scrollbars --window-size=1280,800 --screenshot="$OUT/chrome.png" "$url" 2>&1 \
+              | tee -a "$OUT/fast-anything.txt" | grep -E "Elapsed|Peak memory|Output checks" | sed 's/^/   /'
+          done
+          pkill -f "http.server 8099" || true
+          cd "$GITHUB_WORKSPACE"
+          echo "fast-anything finished"
+
+      - name: Show the results in the run summary
+        if: always()
+        run: |
+          {
+            echo "## Browser: Caius vs Chrome"
+            echo '```'
+            cat "$OUT/compare.txt" 2>/dev/null || echo "(no comparison)"
+            echo '```'
+            echo "## fast-anything"
+            echo '```'
+            tail -c 30000 "$OUT/fast-anything.txt" 2>/dev/null || echo "(no output)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-bench-results
+          path: ${{ runner.temp }}/browser-bench
+          if-no-files-found: warn

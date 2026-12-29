@@ -375,9 +375,10 @@ impl Net {
                         match fetched {
                             Ok(l) if l.status < 400 => {
                                 let t1 = std::time::Instant::now();
+                                let shown = w.url.to_string();
                                 w.done(l.bytes);
                                 if std::env::var_os("CAIUS_TRACE").is_some() {
-                                    eprintln!("trace: handed over {:.1} ms, {}", t1.elapsed().as_secs_f64() * 1000.0, w.url);
+                                    eprintln!("trace: handed over {:.1} ms, {shown}", t1.elapsed().as_secs_f64() * 1000.0);
                                 }
                             }
                             Ok(l) => {

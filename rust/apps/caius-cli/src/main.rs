@@ -1,6 +1,7 @@
 //! `caius`: terminal interface and command line client.
 #![forbid(unsafe_code)]
 
+mod fire;
 mod print;
 mod tui;
 

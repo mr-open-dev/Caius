@@ -4,5 +4,5 @@ import json
 import sys
 
 for r in json.load(open(sys.argv[1])):
-    print("::notice title=%s::median %s ms, min %s ms, max %s ms (%s runs)"
-          % (r["workload"], r["median_ms"], r["min_ms"], r["max_ms"], r["runs"]))
+    print("::notice title=%s::median %s %s, min %s, max %s (%s runs)"
+          % (r["workload"], r["median"], r["unit"], r["min"], r["max"], r["runs"]))

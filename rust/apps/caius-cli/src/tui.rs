@@ -56,15 +56,6 @@ async fn run_cli(args: Vec<String>) -> String {
     }
 }
 
-const INTRO: &[&str] = &[
-    "       ()",
-    "      (  )",
-    "     (    )   C a i u s",
-    "     (    )   one assistant for",
-    "      (__)    chat and code, on",
-    "              your own computer.",
-];
-
 const HELP: &str = "\
 /plan TEXT    investigate and plan, change nothing
 /attach FILE  add an image or text file     /edit TEXT    replace your last message in a new branch
@@ -105,6 +96,10 @@ struct App {
     level: Level,
     link: &'static str,
     items: Vec<Item>,
+    /// The flame above the logo on the empty screen.
+    fire: crate::fire::Fire,
+    /// Whether the flame moves. It stays still when NO_COLOR is set.
+    flame: bool,
     card: Option<Card>,
     /// Keys are ignored for a moment, so typing cannot answer a card that just appeared.
     card_since: Instant,
@@ -627,6 +622,13 @@ impl App {
     fn lines(&self, w: usize) -> Vec<Line<'static>> {
         let dim = Style::new().add_modifier(Modifier::DIM);
         let mut out: Vec<Line> = vec![];
+        if self.items.is_empty() && self.flame {
+            for row in self.fire.rows() {
+                let mut spans = vec![Span::raw("  ")];
+                spans.extend(row.spans);
+                out.push(Line::from(spans));
+            }
+        }
         let mut push = |text: &str, first: &str, rest: &str, st: Style| {
             for (i, l) in wrap(text, w.saturating_sub(first.chars().count())).into_iter().enumerate() {
                 out.push(Line::from(vec![
@@ -637,9 +639,10 @@ impl App {
         };
         if self.items.is_empty() {
             let title = Style::new().bold();
-            for l in INTRO {
+            for l in crate::fire::WORD {
                 push(l, "  ", "  ", title);
             }
+            push("one assistant for chat and code, on your own computer.", "  ", "  ", dim);
             let place =
                 if self.cwd.is_empty() { "Conversation only.".into() } else { format!("Working in {}", self.cwd) };
             push(&format!("{place}\nAsk something, or type /help."), "  ", "  ", dim);
@@ -938,6 +941,8 @@ pub async fn run(
         pending: vec![],
         others: 0,
         quit: false,
+        fire: crate::fire::Fire::new(),
+        flame: std::env::var_os("NO_COLOR").is_none(),
     };
     a.open(&session).await?;
     if let Some(p) = prompt {
@@ -947,6 +952,9 @@ pub async fn run(
     let _ = crossterm::execute!(std::io::stdout(), EnableBracketedPaste);
     let mut keys = EventStream::new();
     let mut tick = tokio::time::interval(Duration::from_millis(500));
+    // The flame moves about fourteen times a second, only while the empty screen is shown.
+    let mut flame = tokio::time::interval(Duration::from_millis(70));
+    flame.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut ticks = 0u32;
     let r = loop {
         if let Err(e) = term.draw(|f| a.draw(f)) {
@@ -985,6 +993,7 @@ pub async fn run(
                     }
                 }
             },
+            _ = flame.tick(), if a.items.is_empty() && a.flame => a.fire.step(),
             _ = tick.tick() => {
                 ticks += 1;
                 if ticks.is_multiple_of(10) && remote.is_none() && let Ok(v) = a.c.ask(M::Status).await {

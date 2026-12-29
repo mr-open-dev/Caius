@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
-"""Times Caius and Claude Code on the same workload, against the same local model server.
+"""Times and measures memory of Caius and Claude Code on the same workload, against the same local model server.
 
 Workloads (each run is a whole command, as a user would start it):
   startup  - print the version and exit
   reply    - answer one message ("Say hello.") through the mock model server
 
-Runs are interleaved (caius, claude, caius, claude, ...) so drift on the machine affects both alike.
+Time: runs are interleaved (caius, claude, caius, claude, ...) so drift on the machine affects both alike.
 Caius is measured twice for replies: "cold" (the background daemon is stopped first, so the
 start-up is included, as it is for Claude Code) and "warm" (the daemon is already running).
+
+Memory:
+  - peak resident memory (RSS) of each process that answers a message
+  - resident memory of the Caius background daemon, right after a reply and after it has been idle for a while
+
 A run only counts when the output holds the expected reply and the model server got the request.
 
 Usage: measure.py --caius PATH --claude PATH [--runs 11] [--out DIR]
@@ -29,6 +34,18 @@ HERE = Path(__file__).resolve().parent
 PORT = 8765
 PROMPT = "Say hello."
 EXPECTED = "same fixed benchmark answer"
+IDLE_SECONDS = 3
+
+
+class Run:
+    """The result of one whole command."""
+
+    def __init__(self, elapsed_ms, returncode, stdout, stderr, peak_kb):
+        self.elapsed_ms = elapsed_ms
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+        self.peak_kb = peak_kb
 
 
 def wait_for(url, seconds=20):
@@ -42,12 +59,20 @@ def wait_for(url, seconds=20):
     sys.exit(f"the model server did not start at {url}")
 
 
-def timed(cmd, env, cwd, stdin_null=True):
-    start = time.perf_counter()
-    proc = subprocess.run(cmd, env=env, cwd=cwd, capture_output=True, text=True,
-                          stdin=subprocess.DEVNULL, timeout=120)
-    elapsed = (time.perf_counter() - start) * 1000
-    return elapsed, proc
+def timed(cmd, env, cwd):
+    """Runs the command to the end. Output goes to files, not pipes, so nothing can block.
+
+    wait4 gives the process's own peak memory (ru_maxrss, in kilobytes on Linux).
+    """
+    with tempfile.TemporaryFile() as fo, tempfile.TemporaryFile() as fe:
+        start = time.perf_counter()
+        proc = subprocess.Popen(cmd, env=env, cwd=cwd, stdin=subprocess.DEVNULL, stdout=fo, stderr=fe)
+        _, status, usage = os.wait4(proc.pid, 0)
+        elapsed = (time.perf_counter() - start) * 1000
+        fo.seek(0)
+        fe.seek(0)
+        return Run(elapsed, os.waitstatus_to_exitcode(status), fo.read().decode(errors="replace"),
+                   fe.read().decode(errors="replace"), usage.ru_maxrss)
 
 
 def stop_daemon(caius, env, cwd, home):
@@ -72,8 +97,41 @@ def stop_daemon(caius, env, cwd, home):
     sys.exit("the Caius daemon did not exit")
 
 
+def daemon_memory(caius):
+    """Memory of the running Caius daemon(s): current (VmRSS) and peak (VmHWM), in kilobytes.
+
+    Finds processes whose program is the same caius binary and whose command line is `serve`.
+    Returns None when no daemon is running.
+    """
+    real = os.path.realpath(caius)
+    current = peak = 0
+    found = False
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            if os.readlink(entry / "exe") != real:
+                continue
+            if b"serve" not in (entry / "cmdline").read_bytes():
+                continue
+            status = (entry / "status").read_text()
+        except OSError:
+            continue
+        found = True
+        for line in status.splitlines():
+            if line.startswith("VmRSS:"):
+                current += int(line.split()[1])
+            elif line.startswith("VmHWM:"):
+                peak += int(line.split()[1])
+    return (current, peak) if found else None
+
+
 def requests_logged(log):
     return sum(1 for line in log.read_text().splitlines() if line.startswith("POST")) if log.exists() else 0
+
+
+def median(values):
+    return round(statistics.median(values), 1)
 
 
 def main():
@@ -117,15 +175,18 @@ def main():
         caius_reply = [args.caius, "-p", PROMPT, "--chat", "--provider", "bench", "--model", "bench-model"]
         claude_reply = [args.claude, "-p", PROMPT, "--model", "sonnet"]
 
-        results = {"caius startup": [], "claude startup": [], "caius reply cold": [],
-                   "claude reply": [], "caius reply warm": []}
+        times = {"caius startup": [], "claude startup": [], "caius reply cold": [],
+                 "claude reply": [], "caius reply warm": []}
+        memory = {"caius reply cold (client)": [], "claude reply (process)": [],
+                  "caius reply warm (client)": [], "caius daemon after reply": [],
+                  "caius daemon idle": []}
 
-        def check_reply(name, elapsed, proc, before):
-            if proc.returncode != 0 or EXPECTED not in proc.stdout:
-                sys.exit(f"{name}: wrong output (exit {proc.returncode}): {proc.stdout[:200]} {proc.stderr[:300]}")
+        def check_reply(name, run, before):
+            if run.returncode != 0 or EXPECTED not in run.stdout:
+                sys.exit(f"{name}: wrong output (exit {run.returncode}): {run.stdout[:200]} {run.stderr[:300]}")
             if requests_logged(log) <= before:
                 sys.exit(f"{name}: the model server got no request")
-            results[name].append(elapsed)
+            times[name].append(run.elapsed_ms)
 
         # Warm the caches once, outside the numbers.
         timed([args.caius, "--version"], caius_env, folder)
@@ -134,42 +195,60 @@ def main():
         stop_daemon(args.caius, caius_env, folder, home)
 
         for _ in range(args.runs):
-            e, p = timed([args.caius, "--version"], caius_env, folder)
-            if p.returncode != 0:
+            r = timed([args.caius, "--version"], caius_env, folder)
+            if r.returncode != 0:
                 sys.exit("caius --version failed")
-            results["caius startup"].append(e)
-            e, p = timed([args.claude, "--version"], claude_env, folder)
-            if p.returncode != 0:
+            times["caius startup"].append(r.elapsed_ms)
+            r = timed([args.claude, "--version"], claude_env, folder)
+            if r.returncode != 0:
                 sys.exit("claude --version failed")
-            results["claude startup"].append(e)
+            times["claude startup"].append(r.elapsed_ms)
 
             stop_daemon(args.caius, caius_env, folder, home)
             before = requests_logged(log)
-            e, p = timed(caius_reply, caius_env, folder)
-            check_reply("caius reply cold", e, p, before)
+            r = timed(caius_reply, caius_env, folder)
+            check_reply("caius reply cold", r, before)
+            memory["caius reply cold (client)"].append(r.peak_kb)
+            mem = daemon_memory(args.caius)
+            if mem:
+                memory["caius daemon after reply"].append(mem[0])
+            time.sleep(IDLE_SECONDS)
+            mem = daemon_memory(args.caius)
+            if mem:
+                memory["caius daemon idle"].append(mem[0])
 
             before = requests_logged(log)
-            e, p = timed(claude_reply, claude_env, folder)
-            check_reply("claude reply", e, p, before)
+            r = timed(claude_reply, claude_env, folder)
+            check_reply("claude reply", r, before)
+            memory["claude reply (process)"].append(r.peak_kb)
 
             before = requests_logged(log)
-            e, p = timed(caius_reply, caius_env, folder)
-            check_reply("caius reply warm", e, p, before)
+            r = timed(caius_reply, caius_env, folder)
+            check_reply("caius reply warm", r, before)
+            memory["caius reply warm (client)"].append(r.peak_kb)
 
         stop_daemon(args.caius, caius_env, folder, home)
 
         rows = []
-        for name, values in results.items():
-            rows.append({"workload": name, "runs": len(values), "median_ms": round(statistics.median(values), 1),
-                         "min_ms": round(min(values), 1), "max_ms": round(max(values), 1)})
+        for name, values in times.items():
+            rows.append({"workload": name, "unit": "ms", "runs": len(values), "median": median(values),
+                         "min": round(min(values), 1), "max": round(max(values), 1)})
+        for name, values in memory.items():
+            if not values:
+                continue
+            rows.append({"workload": name, "unit": "MB", "runs": len(values),
+                         "median": round(statistics.median(values) / 1024, 1),
+                         "min": round(min(values) / 1024, 1), "max": round(max(values) / 1024, 1)})
         (out / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
 
         lines = ["## Caius vs Claude Code, same workload", "",
                  f"Prompt `{PROMPT}`, one fixed reply from a local model server, {args.runs} interleaved runs each. "
-                 "Lower is better. Each row is a whole command, from start to exit.", "",
+                 "Lower is better. Each row is a whole command, from start to exit. "
+                 "Memory is the peak resident size (RSS) of each process; the daemon row is what Caius keeps running.", "",
                  "| Workload | Median | Min | Max | Runs |", "| --- | --: | --: | --: | --: |"]
         for r in rows:
-            lines.append(f"| {r['workload']} | {r['median_ms']} ms | {r['min_ms']} ms | {r['max_ms']} ms | {r['runs']} |")
+            lines.append(f"| {r['workload']} | {r['median']} {r['unit']} | {r['min']} {r['unit']} | "
+                         f"{r['max']} {r['unit']} | {r['runs']} |")
         text = "\n".join(lines) + "\n"
         (out / "summary.md").write_text(text)
         # The table goes to the results files. Stdout stays the same on every run, which fast-anything requires.

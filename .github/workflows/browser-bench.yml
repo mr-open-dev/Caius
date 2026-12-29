@@ -64,9 +64,13 @@ jobs:
             https://docs.rs/serde/latest/serde/ \
             https://www.rust-lang.org/ \
             https://en.wikipedia.org/wiki/Rust_(programming_language); do
-            wget -q -E -H -k -p --timeout=30 --tries=2 -P "$SITE" "$u" || echo "::warning::could not save $u"
+            if ! wget -E -H -k -p --timeout=30 --tries=2 -P "$SITE" "$u" >> "$OUT/save.log" 2>&1; then
+              echo "::warning::could not save $u (see the save log)"
+            fi
           done
-          du -sh "$SITE" | tee "$OUT/site-size.txt"
+          find "$SITE" -name "*.html" | sort | tee "$OUT/saved-pages.txt"
+          du -sh "$SITE" | tee "$OUT/site-size.txt" || true
+          test -s "$OUT/saved-pages.txt" || { tail -n 20 "$OUT/save.log" | sed 's/^/::error::/'; exit 1; }
 
       - name: Check the machine
         run: |

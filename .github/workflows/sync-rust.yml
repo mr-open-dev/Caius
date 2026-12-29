@@ -20,8 +20,12 @@ jobs:
       - run: rustup toolchain install stable --profile minimal -c rustfmt
       - run: cargo fmt --all
         working-directory: rust
+      - run: cargo fmt --all
+        working-directory: browser
       - run: cargo metadata --format-version 1 >/dev/null
         working-directory: rust
+      - run: cargo metadata --format-version 1 >/dev/null
+        working-directory: browser
       - name: Commit the changes
         run: |
           if git diff --quiet; then echo "nothing to change"; exit 0; fi

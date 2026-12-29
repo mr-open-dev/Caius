@@ -94,6 +94,98 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 const AGENT: &str = concat!("Mozilla/5.0 (compatible; CaiusBrowser/", env!("CARGO_PKG_VERSION"), ")");
 const CACHE_BYTES: usize = 16 * 1024 * 1024;
+/// The most pixels of a picture the browser will decode. A decoded picture takes 4 bytes a pixel,
+/// so this is about 16 MB. Larger pictures are refused before they are decoded.
+pub const MAX_IMAGE_PIXELS: u64 = 4_194_304;
+
+/// Width and height from the header of a PNG, GIF, JPEG or WebP picture, without decoding it.
+/// `None` when the format is not recognised; such pictures are not refused.
+pub fn image_size(b: &[u8]) -> Option<(u64, u64)> {
+    if b.len() >= 24 && b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let w = u32::from_be_bytes(b[16..20].try_into().ok()?);
+        let h = u32::from_be_bytes(b[20..24].try_into().ok()?);
+        return Some((w as u64, h as u64));
+    }
+    if b.len() >= 10 && (b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a")) {
+        return Some((u16::from_le_bytes([b[6], b[7]]) as u64, u16::from_le_bytes([b[8], b[9]]) as u64));
+    }
+    if b.starts_with(&[0xFF, 0xD8]) {
+        let mut i = 2;
+        while i + 9 < b.len() {
+            if b[i] != 0xFF {
+                i += 1;
+                continue;
+            }
+            let m = b[i + 1];
+            if m == 0xFF {
+                i += 1;
+                continue;
+            }
+            // Start-of-frame markers, without DHT (C4), JPG (C8) and DAC (CC).
+            if (0xC0..=0xCF).contains(&m) && !matches!(m, 0xC4 | 0xC8 | 0xCC) {
+                let h = u16::from_be_bytes([b[i + 5], b[i + 6]]) as u64;
+                let w = u16::from_be_bytes([b[i + 7], b[i + 8]]) as u64;
+                return Some((w, h));
+            }
+            if matches!(m, 0xD8 | 0x01 | 0xD0..=0xD7) {
+                i += 2;
+                continue;
+            }
+            i += 2 + u16::from_be_bytes([b[i + 2], b[i + 3]]) as usize;
+        }
+        return None;
+    }
+    if b.len() >= 30 && &b[0..4] == b"RIFF" && &b[8..12] == b"WEBP" {
+        return match &b[12..16] {
+            b"VP8 " => Some((
+                (u16::from_le_bytes([b[26], b[27]]) & 0x3fff) as u64,
+                (u16::from_le_bytes([b[28], b[29]]) & 0x3fff) as u64,
+            )),
+            b"VP8L" => {
+                let v = u32::from_le_bytes([b[21], b[22], b[23], b[24]]) as u64;
+                Some(((v & 0x3fff) + 1, ((v >> 14) & 0x3fff) + 1))
+            }
+            b"VP8X" => Some((
+                1 + (b[24] as u64 | (b[25] as u64) << 8 | (b[26] as u64) << 16),
+                1 + (b[27] as u64 | (b[28] as u64) << 8 | (b[29] as u64) << 16),
+            )),
+            _ => None,
+        };
+    }
+    None
+}
+
+#[cfg(test)]
+mod picture_size {
+    use super::*;
+
+    #[test]
+    fn reads_the_size_of_each_format_from_its_header() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        png.extend_from_slice(&3000u32.to_be_bytes());
+        png.extend_from_slice(&2000u32.to_be_bytes());
+        assert_eq!(image_size(&png), Some((3000, 2000)));
+
+        let mut gif = b"GIF89a".to_vec();
+        gif.extend_from_slice(&[0x40, 0x0B, 0xB8, 0x0B]);
+        assert_eq!(image_size(&gif), Some((2880, 3000)));
+
+        // SOI, an APP0 segment of 16 bytes, then SOF0 with height 1200 and width 1600.
+        let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+        jpg.extend_from_slice(&[0; 14]);
+        jpg.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x11, 0x08, 0x04, 0xB0, 0x06, 0x40]);
+        jpg.extend_from_slice(&[0; 9]);
+        assert_eq!(image_size(&jpg), Some((1600, 1200)));
+
+        let mut webp = b"RIFF\0\0\0\0WEBPVP8 ".to_vec();
+        webp.extend_from_slice(&[0; 10]);
+        webp.extend_from_slice(&[0x10, 0x0E, 0x20, 0x0E]);
+        webp.extend_from_slice(&[0; 4]);
+        assert_eq!(image_size(&webp), Some((3600, 3616)));
+
+        assert_eq!(image_size(b"not a picture at all, just text"), None);
+    }
+}
 
 impl Net {
     pub fn new(policy: Policy) -> Self {
@@ -222,6 +314,16 @@ impl Net {
                 .map_err(|e| LoadError::Failed(e.to_string()))?;
             if bytes.len() as u64 > max {
                 return Err(LoadError::Refused(format!("{url} is larger than {} MB.", max / 1_048_576)));
+            }
+            if mime.to_lowercase().starts_with("image/")
+                && !mime.to_lowercase().contains("svg")
+                && let Some((w, h)) = image_size(&bytes)
+                && w.saturating_mul(h) > MAX_IMAGE_PIXELS
+            {
+                return Err(LoadError::Refused(format!(
+                    "{url} is {w} by {h} pixels. This browser decodes pictures up to {} megapixels.",
+                    MAX_IMAGE_PIXELS / 1_000_000
+                )));
             }
             let got = Loaded { url: url.clone(), status, mime, bytes };
             if plain && !own && keep && status == 200 {

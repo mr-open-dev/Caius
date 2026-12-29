@@ -28,12 +28,13 @@ jobs:
     name: Measure start-up and reply time
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    env:
-      # fast-anything refuses a workload that leaves untracked files in the checkout,
-      # so every result file goes here, outside the repository.
-      OUT: ${{ runner.temp }}/speed
     steps:
       - uses: actions/checkout@v4
+
+      # fast-anything refuses a workload that leaves untracked files in the checkout,
+      # so every result file goes here, outside the repository.
+      - name: Choose the results folder
+        run: echo "OUT=$RUNNER_TEMP/speed" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
 

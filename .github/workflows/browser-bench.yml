@@ -58,19 +58,28 @@ jobs:
 
       - name: Save the test pages
         run: |
-          mkdir -p "$OUT"
+          set +e
+          mkdir -p "$OUT" "$SITE"
+          : > "$OUT/save.log"
           for u in \
             https://news.ycombinator.com/ \
             https://docs.rs/serde/latest/serde/ \
             https://www.rust-lang.org/ \
-            https://en.wikipedia.org/wiki/Rust_(programming_language); do
-            if ! wget -E -H -k -p --timeout=30 --tries=2 -P "$SITE" "$u" >> "$OUT/save.log" 2>&1; then
-              echo "::warning::could not save $u (see the save log)"
-            fi
+            https://en.wikipedia.org/wiki/Rust_\(programming_language\); do
+            wget -E -H -k -p --timeout=30 --tries=2 -P "$SITE" "$u" >> "$OUT/save.log" 2>&1
+            code=$?
+            echo "exit $code for $u" | tee -a "$OUT/save.log"
+            if [ $code -ne 0 ]; then echo "::warning::wget exit $code for $u"; fi
           done
-          find "$SITE" -name "*.html" | sort | tee "$OUT/saved-pages.txt"
-          du -sh "$SITE" | tee "$OUT/site-size.txt" || true
-          test -s "$OUT/saved-pages.txt" || { tail -n 20 "$OUT/save.log" | sed 's/^/::error::/'; exit 1; }
+          find "$SITE" -name "*.html" | sort > "$OUT/saved-pages.txt"
+          cat "$OUT/saved-pages.txt"
+          du -sh "$SITE" > "$OUT/site-size.txt" 2>&1
+          cat "$OUT/site-size.txt"
+          if [ ! -s "$OUT/saved-pages.txt" ]; then
+            tail -n 25 "$OUT/save.log" | sed 's/^/::error::/'
+            exit 1
+          fi
+          exit 0
 
       - name: Check the machine
         run: |

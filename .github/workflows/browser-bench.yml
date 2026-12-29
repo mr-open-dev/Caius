@@ -118,8 +118,9 @@ jobs:
             fast-anything resources --runs 5 -- "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "$url" -o "$OUT/caius.png" --scripts off 2>&1 \
               | tee -a "$OUT/fast-anything.txt" | grep -E "Elapsed|Peak memory|Output checks" | sed 's/^/   /'
             echo "-- Chrome headless shell" | tee -a "$OUT/fast-anything.txt"
-            fast-anything resources --runs 5 -- "$HEADLESS" --no-sandbox --hide-scrollbars --window-size=1280,800 --screenshot="$OUT/chrome.png" "$url" 2>&1 \
-              | tee -a "$OUT/fast-anything.txt" | grep -E "Elapsed|Peak memory|Output checks" | sed 's/^/   /'
+            fast-anything resources --runs 5 -- "$HEADLESS" --headless --no-sandbox --hide-scrollbars --window-size=1280,800 --screenshot="$OUT/chrome.png" "$url" > "$OUT/chrome-fa.txt" 2>&1
+            cat "$OUT/chrome-fa.txt" >> "$OUT/fast-anything.txt"
+            if grep -q "Elapsed" "$OUT/chrome-fa.txt"; then grep -E "Elapsed|Peak memory" "$OUT/chrome-fa.txt" | sed 's/^/   /'; else echo "::notice title=Chrome fast-anything failed::$(tail -c 600 "$OUT/chrome-fa.txt" | tr '\n' '|')"; fi
           done
           pkill -f "http.server 8099" || true
           cd "$GITHUB_WORKSPACE"

@@ -70,6 +70,9 @@ fn main() -> Result<()> {
         std::fs::copy(ui.join("fonts").join(f), dist.join("fonts").join(f)).with_context(|| f.to_string())?;
     }
     // The speech engine is large, so the repository holds one copy, next to the web app.
+    // The Plugins page reads the app list from /caius/apps.json, which the web version serves from public/caius.
+    std::fs::create_dir_all(dist.join("caius"))?;
+    std::fs::copy(root.join("../public/caius/apps.json"), dist.join("caius").join("apps.json")).context("apps.json")?;
     let voice = root.join("../public/caius/voice");
     std::fs::create_dir_all(dist.join("voice"))?;
     for f in std::fs::read_dir(&voice).with_context(|| voice.display().to_string())?.flatten() {

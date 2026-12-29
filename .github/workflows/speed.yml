@@ -2,10 +2,15 @@ name: Speed (Caius vs Claude Code)
 
 # Measures start-up and reply time on a GitHub runner with fast-anything.
 # Both tools get the same prompt and the same fixed reply from a local model server (scripts/bench).
-# Run it by hand: Actions → Speed → Run workflow.
+# Runs on pushes that touch the benchmark or the Rust code. By hand: Actions → Speed → Run workflow (after it is on main).
 
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/speed.yml"
+      - "scripts/bench/**"
+      - "rust/**"
 
 permissions:
   contents: read

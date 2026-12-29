@@ -70,6 +70,21 @@ jobs:
           cat fast-anything-resources.txt
           exit $status
 
+      # The raw logs and artifacts are not always downloadable, so the output also goes to the run summary.
+      - name: Show the output in the run summary
+        if: always()
+        run: |
+          {
+            echo "## fast-anything output"
+            echo '```'
+            tail -c 30000 fast-anything-resources.txt 2>/dev/null || echo "(no output file)"
+            echo '```'
+            echo "## fast-anything doctor"
+            echo '```'
+            tail -c 8000 fast-anything-doctor.txt 2>/dev/null || echo "(no doctor file)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@v4

@@ -9,7 +9,7 @@ on:
     paths: [".github/workflows/desktop-tour.yml"]
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   tour:
@@ -79,6 +79,18 @@ jobs:
           pkill -f "caius-app" || true
           pkill -f "Xvfb :99" || true
           ls -la "$RUNNER_TEMP/tour" || true
+
+      - name: Commit the screenshots to this branch (small PNG files only)
+        if: always()
+        run: |
+          dir="docs/desktop-tour/run-${GITHUB_RUN_ID}"
+          mkdir -p "$dir"
+          cp "$RUNNER_TEMP"/tour/*.png "$dir"/ 2>/dev/null || { echo "no screenshots"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$dir"
+          git commit -qm "Desktop tour screenshots from run ${GITHUB_RUN_ID}"
+          git push -q origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Keep the tour
         if: always()

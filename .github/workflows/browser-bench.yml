@@ -129,11 +129,40 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           echo "fast-anything finished"
 
+      # Where the time goes: network (fetch), parsing, files, scripts and layout, from the browser's own counters.
+      - name: Break the time down (fetch, parse, layout)
+        run: |
+          set +e
+          cd "$SITE" && python3 -m http.server 8099 >/dev/null 2>&1 &
+          sleep 2
+          : > "$OUT/breakdown.txt"
+          for u in \
+            "http://127.0.0.1:8099/news.ycombinator.com/index.html" \
+            "http://127.0.0.1:8099/docs.rs/serde/latest/serde/index.html" \
+            "http://127.0.0.1:8099/www.rust-lang.org/index.html" \
+            "http://127.0.0.1:8099/en.wikipedia.org/wiki/Rust_(programming_language).html"; do
+            echo "== $u" >> "$OUT/breakdown.txt"
+            "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "$u" -o "$OUT/b.png" --scripts off --time >> "$OUT/breakdown.txt" 2>&1
+          done
+          # How many references in the saved pages still point at other hosts (the network, not the engine).
+          python3 - "$SITE" >> "$OUT/breakdown.txt" <<'PY'
+import glob, re, sys, collections
+site = sys.argv[1]
+for page in glob.glob(site + "/**/*.html", recursive=True):
+    text = open(page, encoding="utf-8", errors="ignore").read()
+    hosts = collections.Counter(re.findall(r'(?:src|href)=["\']https?://([^/"\'\s]+)', text))
+    print(page.replace(site, ""), "external refs:", sum(hosts.values()), dict(hosts.most_common(5)))
+PY
+          pkill -f "http.server 8099" || true
+          cat "$OUT/breakdown.txt"
+          exit 0
+
       - name: Show the results in the run summary
         if: always()
         run: |
           # The numbers also go to notices, which show on the run page even when the artifact cannot be downloaded.
           if [ -f "$OUT/compare.txt" ]; then echo "::notice title=Caius vs Chrome::$(tr '\n' '|' < "$OUT/compare.txt" | cut -c1-3000)"; fi
+          if [ -f "$OUT/breakdown.txt" ]; then echo "::notice title=Where the time goes::$(tr '\n' '|' < "$OUT/breakdown.txt" | cut -c1-3000)"; fi
           if [ -f "$OUT/fast-anything.txt" ]; then echo "::notice title=fast-anything::$(grep -E '==|--|Elapsed|Peak' "$OUT/fast-anything.txt" | tr '\n' '|' | cut -c1-3000)"; fi
           {
             echo "## Browser: Caius vs Chrome"

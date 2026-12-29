@@ -532,7 +532,11 @@ impl Page {
     }
 
     pub fn layout(&mut self) {
+        let t = std::time::Instant::now();
         self.doc_mut().resolve(clock::now() / 1000.0);
+        if std::env::var_os("CAIUS_TRACE").is_some() {
+            eprintln!("trace: style and layout {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32, scale: f32) {

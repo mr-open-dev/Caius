@@ -189,8 +189,11 @@ impl Browser {
     fn fill_in(net: &Net, page: &mut Page, all: bool, near: Option<&HashSet<String>>) {
         page.layout();
         let fixed = near.cloned();
-        for _ in 0..5 {
+        for round in 0..5 {
             let wanted = page.wanted();
+            if std::env::var_os("CAIUS_TRACE").is_some() {
+                eprintln!("trace: loading round {round}, {} files asked for", wanted.len());
+            }
             let near = fixed.clone().unwrap_or_else(|| page.near_images());
             let mut load = vec![];
             for w in wanted {

@@ -150,6 +150,8 @@ jobs:
           python3 browser/bench/external.py "$SITE" --hosts > "$OUT/external-hosts.txt"
           sudo cp /etc/hosts "$OUT/hosts.backup"
           while read -r h; do echo "127.0.0.1 $h" | sudo tee -a /etc/hosts > /dev/null; done < "$OUT/external-hosts.txt"
+          echo "== trace of the style and layout passes (docs.rs)" >> "$OUT/breakdown.txt"
+          CAIUS_TRACE=1 "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "http://127.0.0.1:8099/docs.rs/serde/latest/serde/index.html" -o "$OUT/b.png" --scripts off --time >> "$OUT/breakdown.txt" 2>&1
           echo "== with the other hosts refused locally" >> "$OUT/breakdown.txt"
           for u in \
             "http://127.0.0.1:8099/news.ycombinator.com/index.html" \

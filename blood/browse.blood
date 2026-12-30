@@ -114,14 +114,14 @@ pub fn pow256(n: u64) -> u64 {
 /// One number, decimal or `0x` hex, as `inet_aton` reads it. The flag says whether it parsed at all.
 pub fn num_of(text: str) -> (bool, u64) {
     if text.is_empty() { return (false, 0u64) }
-    let mut hex: bool = false
-    let mut start: u64 = 0u64
+    let hex: bool = false
+    let start: u64 = 0u64
     if text.len() > 2u64 && text[0..2] == "0x" {
         hex = true
         start = 2u64
     }
-    let mut value: u64 = 0u64
-    let mut any: bool = false
+    let value: u64 = 0u64
+    let any: bool = false
     for i in start..text.len() {
         let c: u64 = text.byte(i).to_u64()
         if c >= 48u64 && c <= 57u64 {
@@ -160,7 +160,7 @@ pub fn aton(host: str) -> (bool, u64, u64, u64, u64) {
         }
         vals.push(v)
     }
-    let mut total: u64 = 0u64
+    let total: u64 = 0u64
     for i in 0..n {
         let shift: u64 = if i + 1u64 == n { 0u64 } else { 3u64 - i }
         total = total + vals[i] * caius.browse.pow256(shift)
@@ -198,7 +198,10 @@ pub fn v6_groups(text: str) -> Vec<u64> {
     if dbl < text.len() {
         let want: u64 = 8u64 - second.len()
         if first.len() > want { return [] }
-        while groups.len() < want { groups.push(0u64) }
+        loop {
+            if groups.len() >= want { break }
+            groups.push(0u64)
+        }
     } else if first.len() != 8u64 {
         return []
     }
@@ -231,7 +234,7 @@ priv fn v6_side(text: str) -> Vec<u64> {
 pub fn v6_private(groups: Vec<u64>) -> bool {
     if groups.len() != 8u64 { return false }
     let g0: u64 = groups[0]
-    let mut zero: bool = true
+    let zero: bool = true
     for i in 0..8u64 {
         if groups[i] != 0u64 { zero = false }
     }
@@ -470,7 +473,7 @@ priv fn host_only(authority: str) -> str {
 }
 
 priv fn last_dot(text: str) -> u64 {
-    let mut at: u64 = 0u64
+    let at: u64 = 0u64
     for i in 0..text.len() {
         if text[i..i + 1u64] == "." { at = i }
     }
@@ -511,7 +514,7 @@ pub fn pct(text: str) -> str {
 /// Collapse runs of blank so a page reads in lines instead of in indentation.
 pub fn squeeze(text: str) -> str {
     let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(text.len())
-    let mut space: bool = true
+    let space: bool = true
     for i in 0..text.len() {
         let c: u8 = text.byte(i)
         let blank: bool = c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 || c == 11u8 || c == 12u8
@@ -552,8 +555,9 @@ pub fn is_block(name: str) -> bool {
 
 /// The lowercased name of a tag, without its `/`, its attributes or its `>`.
 pub fn tag_name(text: str) -> str {
-    let mut end: u64 = 0u64
-    while end < text.len() {
+    let end: u64 = 0u64
+    loop {
+        if end >= text.len() { break }
         let c: u8 = text.byte(end)
         if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 || c == 47u8 || c == 62u8 { break }
         end = end + 1u64
@@ -572,9 +576,10 @@ pub fn unescape(text: str) -> str {
 pub fn read_text(html: str) -> str {
     let keep: std.bytes.Bytes = std.bytes.Bytes.with_capacity(html.len() / 2u64 + 16u64)
     let drops: Vec<str> = caius.browse.drop_tags()
-    let mut skip: str = ""
-    let mut i: u64 = 0u64
-    while i < html.len() {
+    let skip: str = ""
+    let i: u64 = 0u64
+    loop {
+        if i >= html.len() { break }
         if html[i..i + 1u64] == "<" {
             let tail4: u64 = i + 4u64
             if tail4 <= html.len() && html[i..tail4] == "<!--" {

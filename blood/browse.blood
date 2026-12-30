@@ -289,7 +289,7 @@ pub fn url_host(url: str) -> str {
     let authority: str = caius.browse.url_authority(url)
     if authority.is_empty() { return "" }
     let at: u64 = caius.find_or(authority, "@", authority.len())
-    let plain: str = if at < authority.len() { authority[at + 1u64..authority.len()] } else { authority }
+    let plain: str = if at < authority.len() { authority[at + 1u64..authority.len()].clone() } else { authority.clone() }
     if plain.starts_with("[") {
         let close: u64 = caius.find_or(plain, "]", plain.len())
         if close >= plain.len() { return plain.clone() }
@@ -302,7 +302,7 @@ pub fn url_host(url: str) -> str {
 pub fn url_port(url: str) -> u64 {
     let authority: str = caius.browse.url_authority(url)
     let at: u64 = caius.find_or(authority, "@", authority.len())
-    let plain: str = if at < authority.len() { authority[at + 1u64..authority.len()] } else { authority }
+    let plain: str = if at < authority.len() { authority[at + 1u64..authority.len()].clone() } else { authority.clone() }
     let rest: str = if plain.starts_with("[") {
         let close: u64 = caius.find_or(plain, "]", plain.len())
         if close >= plain.len() { return 0u64 }
@@ -325,7 +325,7 @@ pub fn host_is_private(host: str) -> bool {
     }
     let four: (bool, u64, u64, u64, u64) = caius.browse.aton(h)
     if four.0 { return caius.browse.v4_private(four.1, four.2, four.3) }
-    let clean: str = if h.ends_with(".") { h[0..h.len() - 1u64] } else { h }
+    let clean: str = if h.ends_with(".") { h[0..h.len() - 1u64].clone() } else { h.clone() }
     if !clean.contains(".") { return true }
     let suffixes: Vec<str> = caius.browse.private_suffixes()
     for i in 0..suffixes.len() {
@@ -447,7 +447,7 @@ pub fn typed(text: str, search: str) -> str {
 pub fn looks_like_host(text: str) -> bool {
     if caius.browse.has_space(text) { return false }
     let cut: u64 = caius.browse.first_of(text)
-    let host: str = if cut < text.len() { text[0..cut] } else { text }
+    let host: str = if cut < text.len() { text[0..cut].clone() } else { text.clone() }
     let name: str = caius.browse.host_only(host)
     if name == "localhost" { return true }
     if host.starts_with("[") { return true }
@@ -612,21 +612,20 @@ pub fn read_text(html: str) -> str {
             i = i + 1u64 + close + 1u64
             continue
         }
+        let left: u64 = html.len() - i
         if !skip.is_empty() {
-            let after: str = html[i..html.len()]
-            let close: u64 = caius.find_or(after, "<", after.len())
-            if close >= after.len() { break }
+            let close: u64 = caius.find_or(html[i..html.len()], "<", left)
+            if close >= left { break }
             i = i + close
             continue
         }
-        let after: str = html[i..html.len()]
-        let next: u64 = caius.find_or(after, "<", after.len())
-        if next >= after.len() {
-            keep.push_str(caius.browse.unescape(after))
+        let next: u64 = caius.find_or(html[i..html.len()], "<", left)
+        if next >= left {
+            keep.push_str(caius.browse.unescape(html[i..html.len()]))
             break
         }
         if next > 0u64 {
-            keep.push_str(caius.browse.unescape(after[0..next]))
+            keep.push_str(caius.browse.unescape(html[i..i + next]))
         }
         i = i + next
     }
@@ -668,7 +667,7 @@ pub fn main() -> u8 {
         }
         let html: str = got.1
         if caius.has(a, "--text") {
-            caius.emit("${caius.browse.read_text(got)}\n")
+            caius.emit("${caius.browse.read_text(html)}\n")
             return 0u8
         }
         caius.emit("${caius.browse.fence(want, caius.browse.read_text(html))}\n")
@@ -701,7 +700,7 @@ pub fn target_url(target: str, search: str) -> str {
 
 /// `--policy` prints the verdicts for a fixed list, so the rules can be seen on a machine with no
 /// network at all — which is also what the Android build runs in CI.
-pub fn show_policy(r: caius.browse.Rule) -> u8 {
+pub fn show_policy(r: caius.browse.Rule) -> u8 needs { std.sys.Stdio } {
     let list: Vec<str> = [
         "http://127.0.0.1:8765/x", "http://localhost:5173", "http://2130706433", "http://0x7f.1",
         "http://[::1]", "http://[::ffff:10.0.0.1]", "http://192.168.1.1/reboot", "http://169.254.169.254",
@@ -713,7 +712,7 @@ pub fn show_policy(r: caius.browse.Rule) -> u8 {
         let url: str = list[i]
         let mine: caius.browse.Verdict = caius.browse.page(url, "person", r)
         let agent: caius.browse.Verdict = caius.browse.page(url, "agent", r)
-        let from: str = caius.browse.part("https://example.com/", url, r)
+        let from: caius.browse.Verdict = caius.browse.part("https://example.com/", url, r)
         caius.emit("${caius.browse.verdict_text(mine)}\tagent ${caius.browse.verdict_text(agent)}\tpart ${caius.browse.verdict_text(from)}\n")
     }
     0u8

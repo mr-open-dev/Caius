@@ -117,6 +117,24 @@ python3 scripts/bench/compare_blood.py \
   --runs 11 --out /tmp/blood-speed
 ```
 
+### What the last run measured
+
+Median of 11 interleaved runs on `ubuntu-24.04` (GitHub-hosted runner), same machine, same mock
+model server, each row one whole command as a user starts it:
+
+| workload | Caius (Rust) | Caius (Blood) | Blood / Rust |
+| --- | --- | --- | --- |
+| start-up (`--version`) | 1.6 ms | 0.7 ms | 0.44x |
+| one reply (`-p "Say hello." --chat`) | 43.4 ms | 1.9 ms | 0.04x |
+| peak RSS while replying | 13.2 MB | 2.5 MB | 0.19x |
+
+Read that with the caveat the report itself prints: the two programs do not do identical work behind
+the same command. The Rust build serves `-p` through its background daemon (`caiusd`) and records the
+session, messages and usage in SQLite; this port answers in-process and keeps its state in one JSON
+file under `CAIUS_HOME`. The numbers compare the two programs as they run, not two identical cache
+states — which is also why the Blood reply is not "faster than the network": the Rust row pays for a
+durable daemon round-trip and database writes that this port does not implement yet.
+
 ---
 
 ## Notes for reviewers

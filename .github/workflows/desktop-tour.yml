@@ -16,6 +16,8 @@ jobs:
     name: Record the Linux desktop app
     runs-on: ubuntu-24.04
     timeout-minutes: 150
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
     steps:
       - uses: actions/checkout@v4
 
@@ -49,6 +51,9 @@ jobs:
         run: |
           echo "CAIUS_HOME=$RUNNER_TEMP/caius" >> "$GITHUB_ENV"
           bash scripts/computer/setup_model.sh "$RUNNER_TEMP/caius"
+
+      - name: Use Gemini (from the secret) when it is set
+        run: bash scripts/computer/use_gemini.sh "$CAIUS_HOME"
 
       - name: Install a test skill and allow tools (test computer only)
         run: |

@@ -32,6 +32,10 @@ jobs:
         run: cargo build --release --locked -p caiusd -p caius-cli
       - name: Start the local model
         run: bash scripts/computer/setup_model.sh "$CAIUS_HOME"
+      - name: Use Gemini (from the secret) when it is set
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: bash scripts/computer/use_gemini.sh "$CAIUS_HOME"
       - name: Allow the test to use tools
         run: |
           # Test computer only: this runner is thrown away and holds no secrets.

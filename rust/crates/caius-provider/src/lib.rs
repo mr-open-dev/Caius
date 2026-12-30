@@ -630,7 +630,6 @@ mod tests {
         );
     }
 
-
     #[tokio::test]
     async fn without_bom_drops_a_mark_at_the_head_only() {
         fn stream(chunks: Vec<Vec<u8>>) -> impl Stream<Item = reqwest::Result<Vec<u8>>> + Send {

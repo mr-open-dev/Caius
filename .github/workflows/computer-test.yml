@@ -36,6 +36,17 @@ jobs:
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: bash scripts/computer/use_gemini.sh "$CAIUS_HOME"
+      - name: Check the Gemini key (prints only the status)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          [ -n "$GEMINI_API_KEY" ] || { echo "no GEMINI_API_KEY secret"; exit 0; }
+          code=$(curl -s -o "$RUNNER_TEMP/gemini.json" -w '%{http_code}' \
+            -H "Authorization: Bearer $GEMINI_API_KEY" -H 'Content-Type: application/json' \
+            -d '{"model":"gemini-3.8-flash","messages":[{"role":"user","content":"Reply with pong."}]}' \
+            https://generativelanguage.googleapis.com/v1beta/openai/chat/completions)
+          echo "Gemini HTTP status: $code"
+          head -c 300 "$RUNNER_TEMP/gemini.json" | sed "s/$GEMINI_API_KEY/[key]/g"; echo
       - name: Allow the test to use tools
         run: |
           # Test computer only: this runner is thrown away and holds no secrets.

@@ -9,7 +9,7 @@ pub enum Fault {
     Remote { msg: str },
 }
 
-pub fn Fault.text(e: Fault) -> str {
+pub fn Fault.text(e: caius.Fault) -> str {
     match e {
         .Io { msg } => "io: $msg",
         .BadJson { msg } => "invalid json: $msg",
@@ -28,14 +28,14 @@ pub fn bytes_of(s: str) -> Vec<u8> {
 /// Writes bytes to stdout. A closed pipe is swallowed, like Caius's broken-pipe hook.
 pub fn emit(s: str) needs { std.sys.Stdio } {
     try {
-        std.sys.Stdio.write_out(bytes_of(s))?
+        std.sys.Stdio.write_out(caius.bytes_of(s))?
     } catch {
         std.sys.IoError { .. } => {},
     }
 }
 
 pub fn emit_err(s: str) needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln(clean(s))
+    std.sys.Stdio.eprintln(caius.clean(s))
 }
 
 /// Strips terminal control codes so model or tool text cannot take over the terminal.
@@ -50,28 +50,28 @@ pub fn clean(s: str) -> str {
     std.text.from_utf8_lossy(b.view_of())
 }
 
-pub fn read_file(path: str) -> str needs { std.sys.Fs } fails { Fault } {
+pub fn read_file(path: str) -> str needs { std.sys.Fs } fails { caius.Fault } {
     try {
         std.sys.Fs.read_text(path)?
     } catch {
-        std.sys.IoError { .. } => fail Fault.Io { msg: "cannot read $path" },
-        std.Malformed { .. } => fail Fault.BadJson { msg: "$path is not valid utf-8" },
+        std.sys.IoError { .. } => fail caius.Fault.Io { msg: "cannot read $path" },
+        std.Malformed { .. } => fail caius.Fault.BadJson { msg: "$path is not valid utf-8" },
     }
 }
 
-pub fn write_file(path: str, text: str) needs { std.sys.Fs } fails { Fault } {
+pub fn write_file(path: str, text: str) needs { std.sys.Fs } fails { caius.Fault } {
     try {
         std.sys.write_text(path, text)?
     } catch {
-        std.sys.IoError { .. } => fail Fault.Io { msg: "cannot write $path" },
+        std.sys.IoError { .. } => fail caius.Fault.Io { msg: "cannot write $path" },
     }
 }
 
-pub fn make_dir(path: str) needs { std.sys.Fs } fails { Fault } {
+pub fn make_dir(path: str) needs { std.sys.Fs } fails { caius.Fault } {
     try {
         std.sys.Fs.make_dir_all(path)?
     } catch {
-        std.sys.IoError { .. } => fail Fault.Io { msg: "cannot create $path" },
+        std.sys.IoError { .. } => fail caius.Fault.Io { msg: "cannot create $path" },
     }
 }
 

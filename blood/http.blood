@@ -7,16 +7,16 @@ pub struct HttpReply {
 }
 
 /// Splits `http://host[:port]/path` into `(host, port, path)`.
-pub fn parse_url(url: str) -> (str, u64, str) fails { Fault } {
+pub fn parse_url(url: str) -> (str, u64, str) fails { caius.Fault } {
     let rest: str = try {
         url.strip_prefix("http://")?
     } catch {
-        NotFound {} => fail Fault.Usage { msg: "only http:// URLs are supported: $url" },
+        NotFound {} => fail caius.Fault.Usage { msg: "only http:// URLs are supported: $url" },
     }
-    let slash: u64 = find_or(rest, "/", rest.len())
+    let slash: u64 = caius.find_or(rest, "/", rest.len())
     let authority: str = "${rest[0..slash]}"
     let path: str = if slash < rest.len() { "${rest[slash..rest.len()]}" } else { "/" }
-    let colon: u64 = find_or(authority, ":", authority.len())
+    let colon: u64 = caius.find_or(authority, ":", authority.len())
     let host: str = if colon < authority.len() { "${authority[0..colon]}" } else { authority }
     let port: u64 = 80u64
     if colon < authority.len() {
@@ -24,17 +24,17 @@ pub fn parse_url(url: str) -> (str, u64, str) fails { Fault } {
         port = try {
             std.text.parse_u64(port_text)?
         } catch {
-            std.Malformed { .. } => fail Fault.Usage { msg: "bad port in $url" },
-            std.Overflow { .. } => fail Fault.Usage { msg: "bad port in $url" },
+            std.Malformed { .. } => fail caius.Fault.Usage { msg: "bad port in $url" },
+            std.Overflow { .. } => fail caius.Fault.Usage { msg: "bad port in $url" },
         }
     }
-    if host.is_empty() { fail Fault.Usage { msg: "missing host in $url" } }
+    if host.is_empty() { fail caius.Fault.Usage { msg: "missing host in $url" } }
     (host, port, path)
 }
 
-pub fn parse_http_reply(raw: str) -> HttpReply {
-    let split: u64 = find_or(raw, "\r\n\r\n", raw.len())
-    if split == raw.len() { return HttpReply { status: 0u64, body: raw } }
+pub fn parse_http_reply(raw: str) -> caius.HttpReply {
+    let split: u64 = caius.find_or(raw, "\r\n\r\n", raw.len())
+    if split == raw.len() { return caius.HttpReply { status: 0u64, body: raw } }
     let head: str = "${raw[0..split]}"
     let body: str = "${raw[split + 4u64..raw.len()]}"
     let lines: Vec<str> = head.split("\r\n")
@@ -45,35 +45,35 @@ pub fn parse_http_reply(raw: str) -> HttpReply {
             status = std.text.parse_u64(parts[1]) ?? 0u64
         }
     }
-    HttpReply { status, body }
+    caius.HttpReply { status, body }
 }
 
 /// Connects to the IPv4 endpoint in `url`, failing with a `Fault` on any error.
 pub fn connect_url(url: str) -> (std.os.Fd, str, str)
-    needs { std.sys.Net } fails { Fault } {
-    let (host, port, path): (str, u64, str) = parse_url(url)
+    needs { std.sys.Net } fails { caius.Fault } {
+    let (host, port, path): (str, u64, str) = caius.parse_url(url)
     let ip: std.sys.Ipv4Addr = try {
         std.sys.Ipv4Addr.parse(host)?
     } catch {
-        std.Malformed { .. } => fail Fault.Remote { msg: "cannot resolve $host; the Blood port uses IPv4 literals" },
+        std.Malformed { .. } => fail caius.Fault.Remote { msg: "cannot resolve $host; the Blood port uses IPv4 literals" },
     }
     let addr: std.sys.SocketAddr = std.sys.SocketAddr.v4(ip, port.to_u16())
     let fd: std.os.Fd = try {
         std.sys.Net.connect(addr, .None)?
     } catch {
-        std.sys.IoError { .. } => fail Fault.Remote { msg: "cannot connect to $host:$port" },
+        std.sys.IoError { .. } => fail caius.Fault.Remote { msg: "cannot connect to $host:$port" },
     }
     (fd, host, path)
 }
 
 /// Reads until the peer closes, turning I/O errors into a `Fault`.
-pub fn read_all(fd: std.os.Fd) -> str needs { std.sys.Net } fails { Fault } {
+pub fn read_all(fd: std.os.Fd) -> str needs { std.sys.Net } fails { caius.Fault } {
     let buf: std.bytes.Bytes = std.bytes.Bytes.with_capacity(8192u64)
     loop {
         let n: u64 = try {
             std.sys.Net.recv_upto(fd, mut buf, 65536u64)?
         } catch {
-            std.sys.IoError { .. } => fail Fault.Remote { msg: "the server stopped responding" },
+            std.sys.IoError { .. } => fail caius.Fault.Remote { msg: "the server stopped responding" },
         }
         if n == 0u64 { break }
     }
@@ -81,19 +81,19 @@ pub fn read_all(fd: std.os.Fd) -> str needs { std.sys.Net } fails { Fault } {
 }
 
 /// Sends `request` on `fd` and reads the reply, consuming `fd` exactly once on every path.
-pub fn exchange(move fd: std.os.Fd, request: str) -> str needs { std.sys.Net } fails { Fault } {
+pub fn exchange(move fd: std.os.Fd, request: str) -> str needs { std.sys.Net } fails { caius.Fault } {
     let sent: bool = try {
-        std.sys.Net.send(fd, bytes_of(request))?
+        std.sys.Net.send(fd, caius.bytes_of(request))?
         true
     } catch {
         std.sys.IoError { .. } => false,
     }
     if !sent {
         std.sys.Net.close_quiet(move fd)
-        fail Fault.Remote { msg: "cannot send the request" }
+        fail caius.Fault.Remote { msg: "cannot send the request" }
     }
     let raw: str = try {
-        read_all(fd)
+        caius.read_all(fd)
     } catch {
         e => {
             std.sys.Net.close_quiet(move fd)
@@ -106,25 +106,25 @@ pub fn exchange(move fd: std.os.Fd, request: str) -> str needs { std.sys.Net } f
 
 /// Performs one HTTP/1.1 POST with a JSON body and returns the decoded reply body.
 pub fn http_post(url: str, body: str, extra_headers: str)
-    needs { std.sys.Net, std.sys.Fs } fails { Fault } {
-    let (fd, host, path): (std.os.Fd, str, str) = connect_url(url)
+    needs { std.sys.Net, std.sys.Fs } fails { caius.Fault } {
+    let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url)
     let req: str = "POST $path HTTP/1.1\r\nHost: $host\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n$extra_headers\r\n$body"
-    parse_reply_body(exchange(move fd, req))
+    caius.parse_reply_body(caius.exchange(move fd, req))
 }
 
 /// Performs one HTTP/1.1 GET and returns status plus body.
-pub fn http_get(url: str) -> HttpReply
-    needs { std.sys.Net, std.sys.Fs } fails { Fault } {
-    let (fd, host, path): (std.os.Fd, str, str) = connect_url(url)
+pub fn http_get(url: str) -> caius.HttpReply
+    needs { std.sys.Net, std.sys.Fs } fails { caius.Fault } {
+    let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url)
     let req: str = "GET $path HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
-    parse_http_reply(exchange(move fd, req))
+    caius.parse_http_reply(caius.exchange(move fd, req))
 }
 
 /// Returns the body of a parsed HTTP response; HTTP status errors become a `Fault`.
-pub fn parse_reply_body(raw: str) -> str fails { Fault } {
-    let reply: HttpReply = parse_http_reply(raw)
+pub fn parse_reply_body(raw: str) -> str fails { caius.Fault } {
+    let reply: caius.HttpReply = caius.parse_http_reply(raw)
     if reply.status >= 400u64 {
-        fail Fault.Remote { msg: "model server returned HTTP ${reply.status}" }
+        fail caius.Fault.Remote { msg: "model server returned HTTP ${reply.status}" }
     }
     reply.body
 }

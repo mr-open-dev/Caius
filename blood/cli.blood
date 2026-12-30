@@ -9,8 +9,8 @@ pub struct Args {
     pub bools: Vec<str>,
 }
 
-pub fn new_args() -> Args {
-    Args { cmd: "", positionals: [], keys: [], values: [], bools: [] }
+pub fn new_args() -> caius.Args {
+    caius.Args { cmd: "", positionals: [], keys: [], values: [], bools: [] }
 }
 
 pub fn is_value_flag(f: str) -> bool {
@@ -23,8 +23,8 @@ pub fn is_value_flag(f: str) -> bool {
 }
 
 /// Parses argv into a subcommand, positionals, value flags and boolean flags.
-pub fn parse_args(raw: Vec<str>) -> Args {
-    let a: Args = new_args()
+pub fn parse_args(raw: Vec<str>) -> caius.Args {
+    let a: caius.Args = caius.new_args()
     let n: u64 = raw.len()
     let i: u64 = 0
     loop {
@@ -37,20 +37,20 @@ pub fn parse_args(raw: Vec<str>) -> Args {
             break
         }
         if tok.starts_with("--") {
-            let eq: u64 = find_or(tok, "=", tok.len())
+            let eq: u64 = caius.find_or(tok, "=", tok.len())
             if eq < tok.len() {
                 a.keys.push(tok[0..eq].clone())
                 a.values.push(tok[eq + 1u64..tok.len()].clone())
                 i = i + 1u64
                 continue
             }
-            if is_value_flag(tok) && i + 1u64 < n {
+            if caius.is_value_flag(tok) && i + 1u64 < n {
                 a.keys.push(tok.clone())
                 a.values.push(raw[i + 1u64].clone())
                 i = i + 2u64
                 continue
             }
-            if is_value_flag(tok) {
+            if caius.is_value_flag(tok) {
                 a.keys.push(tok.clone())
                 a.values.push("")
                 i = i + 1u64
@@ -82,25 +82,25 @@ pub fn parse_args(raw: Vec<str>) -> Args {
 }
 
 /// The value of `name`, or `""` when the flag is absent.
-pub fn flag(a: Args, name: str) -> str {
+pub fn flag(a: caius.Args, name: str) -> str {
     for i in 0..a.keys.len() {
         if a.keys[i] == name { return a.values[i].clone() }
     }
     ""
 }
 
-pub fn has(a: Args, name: str) -> bool {
+pub fn has(a: caius.Args, name: str) -> bool {
     for i in 0..a.bools.len() {
         if a.bools[i] == name { return true }
     }
     false
 }
 
-pub fn pos(a: Args, i: u64) -> str {
+pub fn pos(a: caius.Args, i: u64) -> str {
     if i < a.positionals.len() { a.positionals[i].clone() } else { "" }
 }
 
-pub fn pos_count(a: Args) -> u64 {
+pub fn pos_count(a: caius.Args) -> u64 {
     a.positionals.len()
 }
 

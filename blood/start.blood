@@ -1,89 +1,89 @@
 /// Session startup and `-p` (print) mode, matching Caius's CLI contract.
 namespace caius
 
-pub fn stdin_text() -> str needs { std.sys.Stdio } fails { Fault } {
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { caius.Fault } {
     let buf: std.bytes.Bytes = std.bytes.Bytes.new()
     loop {
         let n: u64 = try {
             std.sys.Stdio.read_in(mut buf)?
         } catch {
-            std.sys.IoError { .. } => fail Fault.Io { msg: "cannot read stdin" },
+            std.sys.IoError { .. } => fail caius.Fault.Io { msg: "cannot read stdin" },
         }
         if n == 0u64 { break }
     }
-    clean(std.text.from_utf8_lossy(buf.view_of()))
+    caius.clean(std.text.from_utf8_lossy(buf.view_of()))
 }
 
 pub fn session_json(id: str, mode: str, cwd: str, provider: str, model: str, incognito: bool) -> str {
-    jobj([
-        jstr_field("id", id),
-        jstr_field("mode", mode),
-        jstr_field("cwd", cwd),
-        jstr_field("provider", provider),
-        jstr_field("model", model),
-        jbool_field("incognito", incognito),
-        jfield("messages", "[]"),
+    caius.jobj([
+        caius.jstr_field("id", id),
+        caius.jstr_field("mode", mode),
+        caius.jstr_field("cwd", cwd),
+        caius.jstr_field("provider", provider),
+        caius.jstr_field("model", model),
+        caius.jbool_field("incognito", incognito),
+        caius.jfield("messages", "[]"),
     ])
 }
 
-pub fn session_with_messages(item: str, role1: str, text1: str, role2: str, text2: str) -> str fails { Fault } {
-    let doc: std.json.Doc = parse_json(item)
+pub fn session_with_messages(item: str, role1: str, text1: str, role2: str, text2: str) -> str fails { caius.Fault } {
+    let doc: std.json.Doc = caius.parse_json(item)
     let n: std.json.DocNode = doc.root()
-    let msgs: Vec<str> = doc_array(n, "messages")
-    msgs.push(jobj([jstr_field("role", role1), jstr_field("text", text1)]))
-    msgs.push(jobj([jstr_field("role", role2), jstr_field("text", text2)]))
-    jobj([
-        jstr_field("id", doc_str(n, "id")),
-        jstr_field("mode", doc_str(n, "mode")),
-        jstr_field("cwd", doc_str(n, "cwd")),
-        jstr_field("provider", doc_str(n, "provider")),
-        jstr_field("model", doc_str(n, "model")),
-        jbool_field("incognito", doc_bool(n, "incognito")),
-        jfield("messages", jlist(msgs)),
+    let msgs: Vec<str> = caius.doc_array(n, "messages")
+    msgs.push(caius.jobj([caius.jstr_field("role", role1), caius.jstr_field("text", text1)]))
+    msgs.push(caius.jobj([caius.jstr_field("role", role2), caius.jstr_field("text", text2)]))
+    caius.jobj([
+        caius.jstr_field("id", caius.doc_str(n, "id")),
+        caius.jstr_field("mode", caius.doc_str(n, "mode")),
+        caius.jstr_field("cwd", caius.doc_str(n, "cwd")),
+        caius.jstr_field("provider", caius.doc_str(n, "provider")),
+        caius.jstr_field("model", caius.doc_str(n, "model")),
+        caius.jbool_field("incognito", caius.doc_bool(n, "incognito")),
+        caius.jfield("messages", caius.jlist(msgs)),
     ])
 }
 
-pub fn session_with_model(item: str, provider: str, model: str) -> str fails { Fault } {
-    let doc: std.json.Doc = parse_json(item)
+pub fn session_with_model(item: str, provider: str, model: str) -> str fails { caius.Fault } {
+    let doc: std.json.Doc = caius.parse_json(item)
     let n: std.json.DocNode = doc.root()
-    jobj([
-        jstr_field("id", doc_str(n, "id")),
-        jstr_field("mode", doc_str(n, "mode")),
-        jstr_field("cwd", doc_str(n, "cwd")),
-        jstr_field("provider", provider),
-        jstr_field("model", model),
-        jbool_field("incognito", doc_bool(n, "incognito")),
-        jfield("messages", jlist(doc_array(n, "messages"))),
+    caius.jobj([
+        caius.jstr_field("id", caius.doc_str(n, "id")),
+        caius.jstr_field("mode", caius.doc_str(n, "mode")),
+        caius.jstr_field("cwd", caius.doc_str(n, "cwd")),
+        caius.jstr_field("provider", provider),
+        caius.jstr_field("model", model),
+        caius.jbool_field("incognito", caius.doc_bool(n, "incognito")),
+        caius.jfield("messages", caius.jlist(caius.doc_array(n, "messages"))),
     ])
 }
 
-pub fn run_start(a: Args) -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } fails { Fault } {
-    let s: State = load_state()
-    let resume: str = flag(a, "--resume")
-    let cont: bool = has(a, "--continue") || has(a, "--cont")
+pub fn run_start(a: caius.Args) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } fails { caius.Fault } {
+    let s: caius.State = caius.load_state()
+    let resume: str = caius.flag(a, "--resume")
+    let cont: bool = caius.has(a, "--continue") || caius.has(a, "--cont")
     let session: str = ""
     if cont || !resume.is_empty() {
         let id: str = if !resume.is_empty() {
             resume
         } else if s.sessions.len() > 0u64 {
             let last: str = s.sessions[s.sessions.len() - 1u64].clone()
-            let d: std.json.Doc = parse_json(last)
-            doc_str(d.root(), "id")
+            let d: std.json.Doc = caius.parse_json(last)
+            caius.doc_str(d.root(), "id")
         } else {
-            fail Fault.Missing { msg: "there is no earlier session" }
+            fail caius.Fault.Missing { msg: "there is no earlier session" }
         }
-        match find_item(s.sessions, "id", id) {
+        match caius.find_item(s.sessions, "id", id) {
             .Some(item) => session = item,
-            .None => fail Fault.Missing { msg: "no session '$id'" },
+            .None => fail caius.Fault.Missing { msg: "no session '$id'" },
         }
     } else {
-        let id: str = alloc_id(mut s)
-        let incognito: bool = has(a, "--incognito")
-        let cwd_flag: str = flag(a, "--cwd")
+        let id: str = caius.alloc_id(mut s)
+        let incognito: bool = caius.has(a, "--incognito")
+        let cwd_flag: str = caius.flag(a, "--cwd")
         let home: str = match std.sys.Env.var("HOME") { .Some(h) => h, .None => "" }
         let at_home: bool = cwd_flag.is_empty() && home.len() > 0u64
-        let mode: str = if has(a, "--chat") || at_home { "chat" } else { "code" }
+        let mode: str = if caius.has(a, "--chat") || at_home { "chat" } else { "code" }
         let cwd: str = if !cwd_flag.is_empty() {
             cwd_flag
         } else if mode == "code" {
@@ -91,69 +91,69 @@ pub fn run_start(a: Args) -> u8
         } else {
             ""
         }
-        session = session_json(id, mode, cwd, flag(a, "--provider"), flag(a, "--model"), incognito)
+        session = caius.session_json(id, mode, cwd, caius.flag(a, "--provider"), caius.flag(a, "--model"), incognito)
         s.sessions.push(session.clone())
     }
-    let first_doc: std.json.Doc = parse_json(session)
-    let sid: str = doc_str(first_doc.root(), "id")
-    let p_flag: str = flag(a, "--provider")
-    let m_flag: str = flag(a, "--model")
+    let first_doc: std.json.Doc = caius.parse_json(session)
+    let sid: str = caius.doc_str(first_doc.root(), "id")
+    let p_flag: str = caius.flag(a, "--provider")
+    let m_flag: str = caius.flag(a, "--model")
     if !p_flag.is_empty() && !m_flag.is_empty() {
-        session = session_with_model(session, p_flag, m_flag)
-        upsert_item(mut s.sessions, "id", sid, session)
+        session = caius.session_with_model(session, p_flag, m_flag)
+        caius.upsert_item(mut s.sessions, "id", sid, session)
     }
-    let final_doc: std.json.Doc = parse_json(session)
+    let final_doc: std.json.Doc = caius.parse_json(session)
     let sn: std.json.DocNode = final_doc.root()
-    let prompt: str = if is_command(a.cmd) { pos(a, 0) } else { a.cmd.clone() }
-    if has(a, "-p") || has(a, "--print") {
+    let prompt: str = if caius.is_command(a.cmd) { caius.pos(a, 0) } else { a.cmd.clone() }
+    if caius.has(a, "-p") || caius.has(a, "--print") {
         if prompt.is_empty() && !std.sys.Stdio.is_tty(0) {
-            prompt = stdin_text()
+            prompt = caius.stdin_text()
         }
         let clean_prompt: str = prompt.trim()
         if clean_prompt.is_empty() {
-            fail Fault.Usage { msg: "give a prompt with -p, or pipe one in" }
+            fail caius.Fault.Usage { msg: "give a prompt with -p, or pipe one in" }
         }
-        let p: Provider = resolve_provider(s, doc_str(sn, "provider"))
-        let model: str = doc_str(sn, "model")
+        let p: caius.Provider = caius.resolve_provider(s, caius.doc_str(sn, "provider"))
+        let model: str = caius.doc_str(sn, "model")
         let use_model: str = if model.is_empty() { p.model.clone() } else { model }
-        let reply: str = chat_request(p, use_model, clean_prompt)
-        if !doc_bool(sn, "incognito") {
-            let updated: str = session_with_messages(session, "user", clean_prompt, "assistant", reply)
-            upsert_item(mut s.sessions, "id", sid, updated)
+        let reply: str = caius.chat_request(p, use_model, clean_prompt)
+        if !caius.doc_bool(sn, "incognito") {
+            let updated: str = caius.session_with_messages(session, "user", clean_prompt, "assistant", reply)
+            caius.upsert_item(mut s.sessions, "id", sid, updated)
         }
-        s.usage.push(jobj([
-            jstr_field("model", use_model),
-            ju64_field("calls", 1u64),
-            ju64_field("input", clean_prompt.len()),
-            ju64_field("output", reply.len()),
+        s.usage.push(caius.jobj([
+            caius.jstr_field("model", use_model),
+            caius.ju64_field("calls", 1u64),
+            caius.ju64_field("input", clean_prompt.len()),
+            caius.ju64_field("output", reply.len()),
         ]))
-        save_state(s)
-        if flag(a, "--output") == "json" {
-            emit(jobj([
-                jstr_field("session", sid),
-                jstr_field("result", reply),
-                jstr_field("reason", "done"),
-                jfield("tools", "[]"),
-                jfield("denied", "[]"),
-                jfield("usage", "{}"),
+        caius.save_state(s)
+        if caius.flag(a, "--output") == "json" {
+            caius.emit(caius.jobj([
+                caius.jstr_field("session", sid),
+                caius.jstr_field("result", reply),
+                caius.jstr_field("reason", "done"),
+                caius.jfield("tools", "[]"),
+                caius.jfield("denied", "[]"),
+                caius.jfield("usage", "{}"),
             ]))
-            emit("\n")
+            caius.emit("\n")
         } else {
-            emit("$reply\n")
+            caius.emit("$reply\n")
         }
         0u8
     } else {
-        fail Fault.Usage { msg: "the interactive view needs a terminal; use -p to print an answer" }
+        fail caius.Fault.Usage { msg: "the interactive view needs a terminal; use -p to print an answer" }
     }
 }
 
-pub fn start_entry(a: Args) -> u8
+pub fn start_entry(a: caius.Args) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } {
     try {
-        run_start(a)
+        caius.run_start(a)
     } catch {
         e => {
-            emit_err("caius: ${Fault.text(e)}")
+            caius.emit_err("caius: ${caius.Fault.text(e)}")
             1u8
         }
     }

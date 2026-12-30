@@ -19,7 +19,7 @@ pub fn jstr(s: str) -> str {
             b.push_str("\\t")
         } else if c < 32u8 {
             b.push_str("\\u00")
-            b.push_str(hex2(c))
+            b.push_str(caius.hex2(c))
         } else {
             b.push_byte(c)
         }
@@ -37,19 +37,19 @@ pub fn hex2(x: u8) -> str {
 }
 
 pub fn jfield(key: str, raw_value: str) -> str {
-    "${jstr(key)}:$raw_value"
+    "${caius.jstr(key)}:$raw_value"
 }
 
 pub fn jstr_field(key: str, value: str) -> str {
-    jfield(key, jstr(value))
+    caius.jfield(key, caius.jstr(value))
 }
 
 pub fn ju64_field(key: str, value: u64) -> str {
-    jfield(key, "$value")
+    caius.jfield(key, "$value")
 }
 
 pub fn jbool_field(key: str, value: bool) -> str {
-    jfield(key, if value { "true" } else { "false" })
+    caius.jfield(key, if value { "true" } else { "false" })
 }
 
 pub fn jobj(fields: Vec<str>) -> str {
@@ -73,12 +73,12 @@ pub fn jlist(items: Vec<str>) -> str {
 }
 
 /// Parses `text` into a `Doc` that owns its bytes, so the result outlives the input string.
-pub fn parse_json(text: str) -> std.json.Doc fails { Fault } {
+pub fn parse_json(text: str) -> std.json.Doc fails { caius.Fault } {
     let doc: std.json.Doc = std.json.Doc.new()
     try {
         std.json.Doc.parse_into(mut doc, text)?
     } catch {
-        std.json.Bad { .. } => fail Fault.BadJson { msg: "cannot parse JSON" },
+        std.json.Bad { .. } => fail caius.Fault.BadJson { msg: "cannot parse JSON" },
     }
     doc
 }
@@ -137,9 +137,9 @@ pub fn doc_array(n: std.json.DocNode, key: str) -> Vec<str> {
 
 pub fn scalar_text(n: std.json.DocNode) -> str {
     if n.is_str() {
-        clean(n.as_str() ?? "")
+        caius.clean(n.as_str() ?? "")
     } else {
-        clean(std.text.from_utf8_lossy(n.raw_bytes()))
+        caius.clean(std.text.from_utf8_lossy(n.raw_bytes()))
     }
 }
 
@@ -150,7 +150,7 @@ pub fn indent(pad: u64) -> str {
 /// Pretty plain-text rendering of a JSON node for CLI output.
 pub fn show_node(n: std.json.DocNode, pad: u64, depth: u64) -> str {
     if depth > 4u64 { return "..." }
-    let p: str = indent(pad)
+    let p: str = caius.indent(pad)
     match n.kind() {
         .Object => {
             let out: str = ""
@@ -161,9 +161,9 @@ pub fn show_node(n: std.json.DocNode, pad: u64, depth: u64) -> str {
                         let v: std.json.DocNode = f.value
                         if v.is_object() || v.is_array() && v.len() > 0u64 {
                             out.push("$p${f.key_str()}:\n")
-                            out.push(show_node(v, pad + 2u64, depth + 1u64))
+                            out.push(caius.show_node(v, pad + 2u64, depth + 1u64))
                         } else {
-                            out.push("$p${f.key_str()}: ${scalar_text(v)}\n")
+                            out.push("$p${f.key_str()}: ${caius.scalar_text(v)}\n")
                         }
                         continue
                     },
@@ -179,9 +179,9 @@ pub fn show_node(n: std.json.DocNode, pad: u64, depth: u64) -> str {
                 match it.next(n) {
                     .Some(item) => {
                         if item.is_object() || item.is_array() {
-                            out.push(show_node(item, pad, depth + 1u64))
+                            out.push(caius.show_node(item, pad, depth + 1u64))
                         } else {
-                            out.push("$p${scalar_text(item)}\n")
+                            out.push("$p${caius.scalar_text(item)}\n")
                         }
                         continue
                     },
@@ -190,17 +190,17 @@ pub fn show_node(n: std.json.DocNode, pad: u64, depth: u64) -> str {
             }
             out
         },
-        _ => "$p${scalar_text(n)}\n",
+        _ => "$p${caius.scalar_text(n)}\n",
     }
 }
 
 /// Prints a JSON document in Caius's plain-text style.
-pub fn show_json(text: str) needs { std.sys.Stdio } fails { Fault } {
-    let doc: std.json.Doc = parse_json(text)
-    let body: str = show_node(doc.root(), 0u64, 0u64).trim_end()
+pub fn show_json(text: str) needs { std.sys.Stdio } fails { caius.Fault } {
+    let doc: std.json.Doc = caius.parse_json(text)
+    let body: str = caius.show_node(doc.root(), 0u64, 0u64).trim_end()
     if body.is_empty() {
-        emit("(nothing yet)\n")
+        caius.emit("(nothing yet)\n")
     } else {
-        emit("$body\n")
+        caius.emit("$body\n")
     }
 }

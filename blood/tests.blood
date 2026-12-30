@@ -3,107 +3,107 @@ namespace caius
 
 /// `parse_url` with a neutral fallback, so a test failure shows up as a value mismatch.
 priv fn url_of(url: str) -> (str, u64, str) {
-    parse_url(url) ?? ("", 0u64, "")
+    caius.parse_url(url) ?? ("", 0u64, "")
 }
 
 priv fn body_of(body: str, kind: str) -> str {
-    reply_from_body(body, kind) ?? ""
+    caius.reply_from_body(body, kind) ?? ""
 }
 
 priv fn doc_of(text: str) -> std.json.Doc {
-    parse_json(text) ?? std.json.Doc.new()
+    caius.parse_json(text) ?? std.json.Doc.new()
 }
 
 priv fn field_of(item: str, key: str, raw_value: str) -> std.json.Doc {
-    doc_of(set_field(item, key, raw_value) ?? "{}")
+    caius.doc_of(caius.set_field(item, key, raw_value) ?? "{}")
 }
 
 test "jstr escapes quotes, backslashes and control characters" {
-    assert jstr("plain") == "\"plain\""
-    assert jstr("a\nb") == "\"a\\nb\""
-    assert jstr("tab\there") == "\"tab\\there\""
-    assert hex2(31u8) == "1f"
-    assert hex2(0u8) == "00"
+    assert caius.jstr("plain") == "\"plain\""
+    assert caius.jstr("a\nb") == "\"a\\nb\""
+    assert caius.jstr("tab\there") == "\"tab\\there\""
+    assert caius.hex2(31u8) == "1f"
+    assert caius.hex2(0u8) == "00"
 }
 
 test "clean strips control codes but keeps newlines, tabs and UTF-8" {
-    assert clean("a${std.text.from_scalar(1u32)}[2Jb\nc\td") == "a[2Jb\nc\td"
-    assert clean("héllo ✓") == "héllo ✓"
-    assert clean("x${std.text.from_scalar(27u32)}y") == "xy"
+    assert caius.clean("a${std.text.from_scalar(1u32)}[2Jb\nc\td") == "a[2Jb\nc\td"
+    assert caius.clean("héllo ✓") == "héllo ✓"
+    assert caius.clean("x${std.text.from_scalar(27u32)}y") == "xy"
 }
 
 test "find_or returns the offset or the fallback" {
-    assert find_or("POST /v1 HTTP/1.1", " ", 99u64) == 4u64
-    assert find_or("abc", "z", 99u64) == 99u64
+    assert caius.find_or("POST /v1 HTTP/1.1", " ", 99u64) == 4u64
+    assert caius.find_or("abc", "z", 99u64) == 99u64
 }
 
 test "parse_url splits authority, port and path" {
-    let (host, port, path): (str, u64, str) = url_of("http://127.0.0.1:8765/v1/chat/completions")
+    let (host, port, path): (str, u64, str) = caius.url_of("http://127.0.0.1:8765/v1/chat/completions")
     assert host == "127.0.0.1"
     assert port == 8765u64
     assert path == "/v1/chat/completions"
-    let (h2, p2, path2): (str, u64, str) = url_of("http://127.0.0.1:11434")
+    let (h2, p2, path2): (str, u64, str) = caius.url_of("http://127.0.0.1:11434")
     assert h2 == "127.0.0.1"
     assert p2 == 11434u64
     assert path2 == "/"
-    let (h3, p3, _path3): (str, u64, str) = url_of("http://10.0.0.7/v1")
+    let (h3, p3, _path3): (str, u64, str) = caius.url_of("http://10.0.0.7/v1")
     assert h3 == "10.0.0.7"
     assert p3 == 80u64
 }
 
 test "parse_http_reply reads the status line and body" {
-    let r: HttpReply = parse_http_reply("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
+    let r: caius.HttpReply = caius.parse_http_reply("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}")
     assert r.status == 200u64
     assert r.body == "{}"
 }
 
 test "reply_from_body decodes OpenAI SSE chunks" {
     let body: str = "data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"}}]}\n\ndata: {\"choices\":[{\"delta\":{\"content\":\", world\"}}]}\n\ndata: [DONE]\n\n"
-    assert body_of(body, "openai_compatible") == "Hello, world"
+    assert caius.body_of(body, "openai_compatible") == "Hello, world"
 }
 
 test "reply_from_body decodes Anthropic SSE chunks" {
     let body: str = "event: content_block_delta\ndata: {\"delta\":{\"text\":\"Hi\"}}\n\n"
-    assert body_of(body, "anthropic") == "Hi"
+    assert caius.body_of(body, "anthropic") == "Hi"
 }
 
 test "reply_from_body decodes complete JSON completions" {
     let openai: str = "{\"choices\":[{\"message\":{\"content\":\"fixed answer\"}}]}"
-    assert body_of(openai, "openai_compatible") == "fixed answer"
+    assert caius.body_of(openai, "openai_compatible") == "fixed answer"
     let anthropic: str = "{\"content\":[{\"text\":\"claude answer\"}]}"
-    assert body_of(anthropic, "anthropic") == "claude answer"
+    assert caius.body_of(anthropic, "anthropic") == "claude answer"
 }
 
 test "parse_args handles subcommands, flags and positionals" {
-    let a: Args = parse_args(["provider", "add", "bench", "--kind", "openai_compatible", "--url=http://127.0.0.1:8765/v1", "--model", "m"])
+    let a: caius.Args = caius.parse_args(["provider", "add", "bench", "--kind", "openai_compatible", "--url=http://127.0.0.1:8765/v1", "--model", "m"])
     assert a.cmd == "provider"
-    assert pos_count(a) == 2u64
-    assert pos(a, 0) == "add"
-    assert pos(a, 1) == "bench"
-    assert flag(a, "--kind") == "openai_compatible"
-    assert flag(a, "--url") == "http://127.0.0.1:8765/v1"
-    assert flag(a, "--model") == "m"
-    assert flag(a, "--missing") == ""
+    assert caius.pos_count(a) == 2u64
+    assert caius.pos(a, 0) == "add"
+    assert caius.pos(a, 1) == "bench"
+    assert caius.flag(a, "--kind") == "openai_compatible"
+    assert caius.flag(a, "--url") == "http://127.0.0.1:8765/v1"
+    assert caius.flag(a, "--model") == "m"
+    assert caius.flag(a, "--missing") == ""
 }
 
 test "parse_args handles -p, --chat and -C" {
-    let a: Args = parse_args(["-p", "Say hello.", "--chat", "-C", "/tmp/work"])
+    let a: caius.Args = caius.parse_args(["-p", "Say hello.", "--chat", "-C", "/tmp/work"])
     assert a.cmd == "Say hello."
-    assert !is_command(a.cmd)
-    assert has(a, "-p")
-    assert has(a, "--chat")
-    assert flag(a, "--cwd") == "/tmp/work"
-    let flags_only: Args = parse_args(["-p", "--chat"])
+    assert !caius.is_command(a.cmd)
+    assert caius.has(a, "-p")
+    assert caius.has(a, "--chat")
+    assert caius.flag(a, "--cwd") == "/tmp/work"
+    let flags_only: caius.Args = caius.parse_args(["-p", "--chat"])
     assert flags_only.cmd.is_empty()
-    assert is_command("provider") && !is_command("bench")
+    assert caius.is_command("provider") && !caius.is_command("bench")
 }
 
 test "state JSON round-trips through Doc readers" {
-    let empty: std.json.Doc = doc_of(empty_state_json())
-    assert doc_u64(empty.root(), "next_id") == 1u64
-    assert doc_array(empty.root(), "providers").len() == 0u64
-    let s: State = State {
-        providers: [provider_json("bench", "openai_compatible", "http://127.0.0.1:8765/v1", "bench-model", "BENCH_KEY")],
+    let empty: std.json.Doc = caius.doc_of(caius.empty_state_json())
+    assert caius.doc_u64(empty.root(), "next_id") == 1u64
+    assert caius.doc_array(empty.root(), "providers").len() == 0u64
+    let s: caius.State = caius.State {
+        providers: [caius.provider_json("bench", "openai_compatible", "http://127.0.0.1:8765/v1", "bench-model", "BENCH_KEY")],
         default_provider: "bench",
         default_model: "bench-model",
         next_id: 2u64,
@@ -119,11 +119,11 @@ test "state JSON round-trips through Doc readers" {
         trusts: [],
         usage: [],
     }
-    let saved: std.json.Doc = doc_of(state_encode(s))
-    assert doc_str(saved.root(), "default_provider") == "bench"
-    let providers: Vec<str> = doc_array(saved.root(), "providers")
+    let saved: std.json.Doc = caius.doc_of(caius.state_encode(s))
+    assert caius.doc_str(saved.root(), "default_provider") == "bench"
+    let providers: Vec<str> = caius.doc_array(saved.root(), "providers")
     assert providers.len() == 1u64
-    let p: Provider = provider_of(providers[0]) ?? Provider {
+    let p: caius.Provider = caius.provider_of(providers[0]) ?? caius.Provider {
         name: "",
         kind: "",
         url: "",
@@ -133,31 +133,31 @@ test "state JSON round-trips through Doc readers" {
     assert p.name == "bench"
     assert p.kind == "openai_compatible"
     assert p.model == "bench-model"
-    assert endpoint_for(p) == "http://127.0.0.1:8765/v1/chat/completions"
+    assert caius.endpoint_for(p) == "http://127.0.0.1:8765/v1/chat/completions"
 }
 
 test "set_field replaces and appends JSON fields" {
-    let item: str = jobj([jstr_field("id", "1"), jbool_field("enabled", false)])
-    let toggled: std.json.Doc = field_of(item, "enabled", "true")
-    assert doc_bool(toggled.root(), "enabled")
-    let named: std.json.Doc = field_of(set_bool_field(item, "enabled", true) ?? "{}", "name", jstr("bench"))
-    assert doc_str(named.root(), "name") == "bench"
-    assert doc_bool(named.root(), "enabled")
-    assert doc_str(named.root(), "id") == "1"
+    let item: str = caius.jobj([caius.jstr_field("id", "1"), caius.jbool_field("enabled", false)])
+    let toggled: std.json.Doc = caius.field_of(item, "enabled", "true")
+    assert caius.doc_bool(toggled.root(), "enabled")
+    let named: std.json.Doc = caius.field_of(caius.set_bool_field(item, "enabled", true) ?? "{}", "name", caius.jstr("bench"))
+    assert caius.doc_str(named.root(), "name") == "bench"
+    assert caius.doc_bool(named.root(), "enabled")
+    assert caius.doc_str(named.root(), "id") == "1"
 }
 
 test "item helpers find, upsert and remove by id" {
-    let one: str = jobj([jstr_field("id", "id-1"), jstr_field("name", "one")])
-    let two: str = jobj([jstr_field("id", "id-2"), jstr_field("name", "two")])
+    let one: str = caius.jobj([caius.jstr_field("id", "id-1"), caius.jstr_field("name", "one")])
+    let two: str = caius.jobj([caius.jstr_field("id", "id-2"), caius.jstr_field("name", "two")])
     let items: Vec<str> = []
     items.push(one.clone())
     items.push(two.clone())
-    assert (find_item(items, "id", "id-2") ?? "") == two
-    assert (find_item(items, "id", "id-9") ?? "missing") == "missing"
-    let kept: Vec<str> = remove_item(items, "id", "id-1")
+    assert (caius.find_item(items, "id", "id-2") ?? "") == two
+    assert (caius.find_item(items, "id", "id-9") ?? "missing") == "missing"
+    let kept: Vec<str> = caius.remove_item(items, "id", "id-1")
     assert kept.len() == 1u64
-    assert doc_field_of(kept[0], "name") == "two"
+    assert caius.doc_field_of(kept[0], "name") == "two"
     let grown: Vec<str> = []
-    upsert_item(mut grown, "id", "id-3", jobj([jstr_field("id", "id-3")]))
+    caius.upsert_item(mut grown, "id", "id-3", caius.jobj([caius.jstr_field("id", "id-3")]))
     assert grown.len() == 1u64
 }

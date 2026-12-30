@@ -55,34 +55,34 @@ pub fn help_text() -> str {
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        let a: Args = parse_args(std.os.args())
-        if has(a, "-V") || has(a, "--version") {
-            emit("${VERSION}\n")
+        let a: caius.Args = caius.parse_args(std.os.args())
+        if caius.has(a, "-V") || caius.has(a, "--version") {
+            caius.emit("${caius.VERSION}\n")
             return 0u8
         }
-        if has(a, "-h") || has(a, "--help") || a.cmd == "help" {
-            emit(help_text())
+        if caius.has(a, "-h") || caius.has(a, "--help") || a.cmd == "help" {
+            caius.emit(caius.help_text())
             return 0u8
         }
         let cmd: str = a.cmd
-        if cmd.is_empty() { return start_entry(a) }
-        if !is_command(cmd) { return start_entry(a) }
-        if cmd == "serve" { return serve_entry() }
-        if cmd == "stop" { return run_stop() }
-        if cmd == "doctor" { return doctor_entry() }
+        if cmd.is_empty() { return caius.start_entry(a) }
+        if !caius.is_command(cmd) { return caius.start_entry(a) }
+        if cmd == "serve" { return caius.serve_entry() }
+        if cmd == "stop" { return caius.run_stop() }
+        if cmd == "doctor" { return caius.doctor_entry() }
         if cmd == "help" {
-            emit(help_text())
+            caius.emit(caius.help_text())
             return 0u8
         }
         if cmd == "__sandbox" {
-            fail_missing_sandbox()
+            caius.fail_missing_sandbox()
             return 2u8
         }
-        execute(a)
+        caius.execute(a)
     }
 }
 
 /// `__sandbox` is an internal Rust entry point; the Blood port has no sandbox yet.
 pub fn fail_missing_sandbox() needs { std.sys.Stdio } {
-    emit_err("caius: the sandbox helper is not part of the Blood port")
+    caius.emit_err("caius: the sandbox helper is not part of the Blood port")
 }

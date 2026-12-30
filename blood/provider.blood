@@ -10,25 +10,25 @@ pub struct Provider {
 }
 
 pub fn provider_json(name: str, kind: str, url: str, model: str, key_env: str) -> str {
-    jobj([
-        jstr_field("name", name),
-        jstr_field("kind", kind),
-        jstr_field("url", url),
-        jstr_field("model", model),
-        jstr_field("key_env", key_env),
-        jbool_field("enabled", true),
+    caius.jobj([
+        caius.jstr_field("name", name),
+        caius.jstr_field("kind", kind),
+        caius.jstr_field("url", url),
+        caius.jstr_field("model", model),
+        caius.jstr_field("key_env", key_env),
+        caius.jbool_field("enabled", true),
     ])
 }
 
-pub fn provider_of(item: str) -> Provider fails { Fault } {
-    let doc: std.json.Doc = parse_json(item)
+pub fn provider_of(item: str) -> caius.Provider fails { caius.Fault } {
+    let doc: std.json.Doc = caius.parse_json(item)
     let n: std.json.DocNode = doc.root()
-    Provider {
-        name: doc_str(n, "name"),
-        kind: doc_str(n, "kind"),
-        url: doc_str(n, "url"),
-        model: doc_str(n, "model"),
-        key_env: doc_str(n, "key_env"),
+    caius.Provider {
+        name: caius.doc_str(n, "name"),
+        kind: caius.doc_str(n, "kind"),
+        url: caius.doc_str(n, "url"),
+        model: caius.doc_str(n, "model"),
+        key_env: caius.doc_str(n, "key_env"),
     }
 }
 
@@ -37,17 +37,17 @@ pub fn valid_kind(kind: str) -> bool {
 }
 
 /// Adds or replaces a provider in `s` and returns its JSON item.
-pub fn add_provider(mut s: State, name: str, kind: str, url: str, model: str, key_env: str) -> str fails { Fault } {
-    if name.is_empty() { fail Fault.Usage { msg: "a provider needs a name" } }
-    if !valid_kind(kind) {
-        fail Fault.Usage { msg: "unknown provider kind '$kind'; use ollama, openai_compatible, anthropic or omniroute" }
+pub fn add_provider(mut s: caius.State, name: str, kind: str, url: str, model: str, key_env: str) -> str fails { caius.Fault } {
+    if name.is_empty() { fail caius.Fault.Usage { msg: "a provider needs a name" } }
+    if !caius.valid_kind(kind) {
+        fail caius.Fault.Usage { msg: "unknown provider kind '$kind'; use ollama, openai_compatible, anthropic or omniroute" }
     }
     if !url.starts_with("http://") {
-        fail Fault.Usage { msg: "provider URL must start with http:// (the Blood port supports cleartext IPv4 endpoints)" }
+        fail caius.Fault.Usage { msg: "provider URL must start with http:// (the Blood port supports cleartext IPv4 endpoints)" }
     }
-    if model.is_empty() { fail Fault.Usage { msg: "a provider needs a model" } }
-    let item: str = provider_json(name, kind, url, model, key_env)
-    upsert_item(mut s.providers, "name", name, item)
+    if model.is_empty() { fail caius.Fault.Usage { msg: "a provider needs a model" } }
+    let item: str = caius.provider_json(name, kind, url, model, key_env)
+    caius.upsert_item(mut s.providers, "name", name, item)
     if s.default_provider.is_empty() {
         s.default_provider = name
         s.default_model = model
@@ -55,18 +55,18 @@ pub fn add_provider(mut s: State, name: str, kind: str, url: str, model: str, ke
     item
 }
 
-pub fn resolve_provider(s: State, name: str) -> Provider fails { Fault } {
+pub fn resolve_provider(s: caius.State, name: str) -> caius.Provider fails { caius.Fault } {
     let want: str = if name.is_empty() { s.default_provider.clone() } else { name }
     if want.is_empty() {
-        fail Fault.Missing { msg: "no provider set up. Example: caius provider add local --kind ollama --url http://127.0.0.1:11434 --model <name>" }
+        fail caius.Fault.Missing { msg: "no provider set up. Example: caius provider add local --kind ollama --url http://127.0.0.1:11434 --model <name>" }
     }
-    match find_item(s.providers, "name", want) {
-        .Some(item) => provider_of(item),
-        .None => fail Fault.Missing { msg: "no provider named '$want'" },
+    match caius.find_item(s.providers, "name", want) {
+        .Some(item) => caius.provider_of(item),
+        .None => fail caius.Fault.Missing { msg: "no provider named '$want'" },
     }
 }
 
-pub fn endpoint_for(p: Provider) -> str {
+pub fn endpoint_for(p: caius.Provider) -> str {
     let base: str = p.url.trim_end().clone()
     if p.kind == "anthropic" {
         if base.ends_with("/messages") { base } else { "$base/messages" }
@@ -78,7 +78,7 @@ pub fn endpoint_for(p: Provider) -> str {
 }
 
 /// Resolves `--key-env` into an HTTP header line, matching Caius's `env:` secret scheme.
-pub fn auth_headers(p: Provider) -> str needs { std.sys.Env } {
+pub fn auth_headers(p: caius.Provider) -> str needs { std.sys.Env } {
     if p.key_env.is_empty() { return "" }
     match std.sys.Env.var(p.key_env) {
         .Some(key) => {
@@ -92,20 +92,20 @@ pub fn auth_headers(p: Provider) -> str needs { std.sys.Env } {
     }
 }
 
-pub fn request_body(p: Provider, model: str, prompt: str) -> str {
-    let msg: str = jobj([jstr_field("role", "user"), jstr_field("content", prompt)])
+pub fn request_body(p: caius.Provider, model: str, prompt: str) -> str {
+    let msg: str = caius.jobj([caius.jstr_field("role", "user"), caius.jstr_field("content", prompt)])
     if p.kind == "anthropic" {
-        jobj([
-            jstr_field("model", model),
-            ju64_field("max_tokens", 4096u64),
-            jbool_field("stream", true),
-            jfield("messages", jlist([msg])),
+        caius.jobj([
+            caius.jstr_field("model", model),
+            caius.ju64_field("max_tokens", 4096u64),
+            caius.jbool_field("stream", true),
+            caius.jfield("messages", caius.jlist([msg])),
         ])
     } else {
-        jobj([
-            jstr_field("model", model),
-            jbool_field("stream", true),
-            jfield("messages", jlist([msg])),
+        caius.jobj([
+            caius.jstr_field("model", model),
+            caius.jbool_field("stream", true),
+            caius.jfield("messages", caius.jlist([msg])),
         ])
     }
 }
@@ -113,7 +113,7 @@ pub fn request_body(p: Provider, model: str, prompt: str) -> str {
 /// Reads `n[key]` and then `[inner]` from that object; `""` when either is absent.
 pub fn nested2(n: std.json.DocNode, key: str, inner: str) -> str {
     match n.get(key) {
-        .Some(v) => doc_str(v, inner),
+        .Some(v) => caius.doc_str(v, inner),
         .None => "",
     }
 }
@@ -122,7 +122,7 @@ pub fn nested2(n: std.json.DocNode, key: str, inner: str) -> str {
 pub fn first_elem_str(n: std.json.DocNode, key: str, inner: str) -> str {
     match n.get(key) {
         .Some(arr) => match arr.at(0u64) {
-            .Some(item) => doc_str(item, inner),
+            .Some(item) => caius.doc_str(item, inner),
             .None => "",
         },
         .None => "",
@@ -133,7 +133,7 @@ pub fn first_elem_str(n: std.json.DocNode, key: str, inner: str) -> str {
 pub fn first_elem_nested(n: std.json.DocNode, key: str, mid: str, inner: str) -> str {
     match n.get(key) {
         .Some(arr) => match arr.at(0u64) {
-            .Some(item) => nested2(item, mid, inner),
+            .Some(item) => caius.nested2(item, mid, inner),
             .None => "",
         },
         .None => "",
@@ -142,22 +142,22 @@ pub fn first_elem_nested(n: std.json.DocNode, key: str, mid: str, inner: str) ->
 
 pub fn delta_text(root: std.json.DocNode, kind: str) -> str {
     if kind == "anthropic" {
-        nested2(root, "delta", "text")
+        caius.nested2(root, "delta", "text")
     } else {
-        first_elem_nested(root, "choices", "delta", "content")
+        caius.first_elem_nested(root, "choices", "delta", "content")
     }
 }
 
 pub fn full_text(root: std.json.DocNode, kind: str) -> str {
     if kind == "anthropic" {
-        first_elem_str(root, "content", "text")
+        caius.first_elem_str(root, "content", "text")
     } else {
-        first_elem_nested(root, "choices", "message", "content")
+        caius.first_elem_nested(root, "choices", "message", "content")
     }
 }
 
 /// Decodes either an SSE stream or a complete JSON completion into the answer text.
-pub fn reply_from_body(body: str, kind: str) -> str fails { Fault } {
+pub fn reply_from_body(body: str, kind: str) -> str fails { caius.Fault } {
     let out: str = ""
     if body.contains("data: ") {
         for line in body.split("\n") {
@@ -165,10 +165,10 @@ pub fn reply_from_body(body: str, kind: str) -> str fails { Fault } {
             if t.starts_with("data: ") {
                 let payload: str = t.strip_prefix("data: ") ?? ""
                 if payload != "[DONE]" {
-                    let doc: std.json.Doc = parse_json(payload)
-                    let piece: str = delta_text(doc.root(), kind)
+                    let doc: std.json.Doc = caius.parse_json(payload)
+                    let piece: str = caius.delta_text(doc.root(), kind)
                     if piece.is_empty() {
-                        out.push(full_text(doc.root(), kind))
+                        out.push(caius.full_text(doc.root(), kind))
                     } else {
                         out.push(piece)
                     }
@@ -176,16 +176,16 @@ pub fn reply_from_body(body: str, kind: str) -> str fails { Fault } {
             }
         }
     } else {
-        let doc: std.json.Doc = parse_json(body)
-        out.push(full_text(doc.root(), kind))
+        let doc: std.json.Doc = caius.parse_json(body)
+        out.push(caius.full_text(doc.root(), kind))
     }
-    clean(out)
+    caius.clean(out)
 }
 
 /// Sends one prompt to the configured provider and returns the assistant's reply.
-pub fn chat_request(p: Provider, model: str, prompt: str) -> str
-    needs { std.sys.Env, std.sys.Net, std.sys.Fs } fails { Fault } {
-    let body: str = request_body(p, model, prompt)
-    let reply: HttpReply = http_post(endpoint_for(p), body, auth_headers(p))
-    reply_from_body(reply.body, p.kind)
+pub fn chat_request(p: caius.Provider, model: str, prompt: str) -> str
+    needs { std.sys.Env, std.sys.Net, std.sys.Fs } fails { caius.Fault } {
+    let body: str = caius.request_body(p, model, prompt)
+    let reply: caius.HttpReply = caius.http_post(caius.endpoint_for(p), body, caius.auth_headers(p))
+    caius.reply_from_body(reply.body, p.kind)
 }

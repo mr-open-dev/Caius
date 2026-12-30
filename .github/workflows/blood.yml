@@ -75,7 +75,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # fast-anything and the benchmark want results outside the checkout.
+      # Results go outside the checkout, so the working tree stays clean.
       - name: Choose the results folder
         run: echo "OUT=$RUNNER_TEMP/blood-speed" >> "$GITHUB_ENV"
 
@@ -100,10 +100,20 @@ jobs:
         working-directory: rust
 
       - name: Build the Blood port
+        working-directory: blood
         run: |
           mkdir -p "$OUT"
           blood build caius.main -o "$OUT/caius-blood" 2>&1 | tee "$OUT/blood-build.txt"
-          "$OUT/caius-blood" --version | tee "$OUT/blood-version.txt"
+          # `-o` may name a file or a folder; accept either and fail loudly if neither appears.
+          bin="$OUT/caius-blood"
+          if [ -d "$bin" ]; then bin="$(find "$bin" -type f -perm -u+x | head -n 1)"; fi
+          if [ ! -x "$bin" ]; then
+            echo "::error::the Blood build produced no executable"
+            ls -lR "$OUT" || true
+            exit 1
+          fi
+          echo "BLOOD_BIN=$bin" >> "$GITHUB_ENV"
+          "$bin" --version | tee "$OUT/blood-version.txt"
 
       - name: Check the machine
         run: |
@@ -118,7 +128,7 @@ jobs:
           set +e
           python3 scripts/bench/compare_blood.py \
             --caius "$PWD/rust/target/release/caius" \
-            --blood "$OUT/caius-blood" \
+            --blood "$BLOOD_BIN" \
             --runs 11 --out "$OUT/results" > "$OUT/bench.txt" 2>&1
           status=$?
           cat "$OUT/bench.txt"

@@ -39,7 +39,7 @@ pub fn run_serve() -> u8
         let fd: std.os.Fd = try {
             std.sys.Net.accept(listener)?
         } catch {
-            std.sys.IoError { .. } => fail Fault.Io { msg: "accept failed" },
+            std.sys.IoError { .. } => break,
         }
         let buf: std.bytes.Bytes = std.bytes.Bytes.new()
         let _got: bool = try {

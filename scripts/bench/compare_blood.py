@@ -237,8 +237,13 @@ def write_summary(out, rows, args):
                      f"| {row['ms']['min']:.1f} ms | {row['ms']['max']:.1f} ms | {peak} |")
     lines += [
         "",
-        "Both binaries: `--version` for startup, then `-p \"Say hello.\" --chat --provider bench "
+        "Both binaries: `--version` for start-up, then `-p \"Say hello.\" --chat --provider bench "
         "--model bench-model` for a reply, each against `scripts/bench/mock_model.py`.",
+        "",
+        "The Rust build keeps its background daemon between runs (as it does on a real machine), so its "
+        "reply rows are warm after the first run; the Blood port starts a fresh process every time, "
+        "because it has no daemon client path yet. Read the reply rows with that in mind: they compare "
+        "the two programs as they run, not two identical cache states.",
         "",
     ]
     (out / "summary.md").write_text("\n".join(lines))

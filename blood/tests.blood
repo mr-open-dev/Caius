@@ -296,7 +296,8 @@ test "the shell opens only https links for the browser" {
 test "request parsing waits for the whole body" {
     assert caius.desktop.request_complete("GET /status HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
     assert !caius.desktop.request_complete("GET /status HTTP/1.1\r\nHost: 127.0.0.1")
-    assert caius.desktop.request_complete("POST /ask HTTP/1.1\r\nContent-Length: 3\r\n\r\n{}")
+    assert caius.desktop.request_complete("POST /ask HTTP/1.1\r\nContent-Length: 2\r\n\r\n{}")
+    assert !caius.desktop.request_complete("POST /ask HTTP/1.1\r\nContent-Length: 3\r\n\r\n{}")
     assert !caius.desktop.request_complete("POST /ask HTTP/1.1\r\nContent-Length: 30\r\n\r\n{}")
     assert caius.desktop.content_length("POST /ask HTTP/1.1\r\nContent-Length: 42\r\n\r\n") == 42u64
     assert caius.desktop.content_length("GET / HTTP/1.1\r\n\r\n") == 0u64

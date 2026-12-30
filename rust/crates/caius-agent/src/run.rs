@@ -623,8 +623,9 @@ impl Run {
         let mut v: Vec<ToolSpec> = vec![];
         for t in &self.builtins {
             let s = t.spec();
-            // Chat mode has no folder, so only web tools make sense there.
-            if self.session.mode == Mode::Code || s.name.starts_with("web_") {
+            // Chat mode has no project folder. It gets web tools and shell commands; a command runs in
+            // the chat's own scratch folder and still asks for permission under the usual rules.
+            if self.session.mode == Mode::Code || s.name.starts_with("web_") || s.name == "run_command" {
                 v.push(s);
             }
         }

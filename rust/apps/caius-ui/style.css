@@ -434,3 +434,8 @@ details.tool summary > span:last-of-type { font-size: 12.5px; color: var(--soft)
 details.tool .st-ok::before { content: "\2713\00a0"; }
 details.tool .st-err, details.tool .st-no { color: var(--danger); }
 details.tool pre { margin: 2px 0 8px 10px; padding: 10px 12px; border: 0; border-left: 2px solid var(--line); border-radius: 0 8px 8px 0; background: var(--tile); font-size: 12.5px; color: var(--ink); max-height: 260px; }
+
+/* Under the user's own message the row sits on the right, under the bubble, not on the left of the reply. */
+.msg-actions.you-acts { justify-content: flex-end; margin: 2px 0 12px; }
+/* Notices sit at the top right, so they never cover the model picker or the composer. */
+.toasts { top: 60px; bottom: auto; }

@@ -192,7 +192,7 @@ fn read_aloud(text: &str) {
 fn message_actions(text: RwSignal<String>, reply: bool) -> AnyView {
     let liked = RwSignal::new(None::<bool>);
     view! {
-        <div class="msg-actions">
+        <div class="msg-actions" class:you-acts=!reply>
             <button class="ib" title="Copy" aria-label="Copy" on:click=move |_| copy_text(text.get_untracked())><Icon name="copy"/></button>
             {reply.then(|| view! {
                 <button class="ib" title="Read aloud" aria-label="Read aloud" on:click=move |_| read_aloud(&text.get_untracked())><Icon name="speaker"/></button>

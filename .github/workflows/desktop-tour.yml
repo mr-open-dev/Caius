@@ -59,8 +59,8 @@ jobs:
           caius skill add "$CAIUS_HOME/tour-skill-src/tour-skill"
           caius skill enable tour-skill --yes
           caius skill list | grep tour-skill
-          # Test computer only: this runner is thrown away and holds no secrets.
-          printf '\n[permissions]\nlevel = "full"\n' >> "$CAIUS_HOME/config/config.toml"
+          # Test computer only: this runner is thrown away and holds no secrets. ("full" cannot be set in a file.)
+          printf '\n[permissions]\nlevel = "auto"\n' >> "$CAIUS_HOME/config/config.toml"
 
       - name: Start the virtual screen and start recording
         run: |
@@ -101,19 +101,22 @@ jobs:
           DISPLAY=:99 xdotool key Return || true
           sleep 90
           DISPLAY=:99 import -window root "$T/04-reply.png"
-          # Use the installed skill with /tour-skill in the chat.
-          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 517 click 1 || true
+          # Use the installed skill with /tour-skill in the chat. Once a chat has messages the box is at the bottom (about 700, 835).
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 835 click 1 || true
           sleep 1
           DISPLAY=:99 xdotool type --delay 60 "/tour-skill what is the tour word?" || true
           DISPLAY=:99 xdotool key Return || true
           sleep 90
           DISPLAY=:99 import -window root "$T/05-skill.png"
           # Ask the local model to run a command with its tool.
-          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 517 click 1 || true
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 835 click 1 || true
           sleep 1
-          DISPLAY=:99 xdotool type --delay 60 "Use the run_command tool to run: echo caius-ran-command" || true
+          DISPLAY=:99 xdotool type --delay 60 "Use the run_command tool to run this shell command: echo \$((123*457))" || true
           DISPLAY=:99 xdotool key Return || true
-          sleep 120
+          sleep 60
+          # If the run asks first, allow it once (the Allow once button sits above the box).
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 473 767 click 1 || true
+          sleep 90
           DISPLAY=:99 import -window root "$T/06-command.png"
           sleep 3
 
@@ -135,7 +138,8 @@ jobs:
           SESSION_TEXT=$(grep -rh . "$E" 2>/dev/null || true)
           fail=0
           printf '%s' "$SESSION_TEXT" | grep -qi "banana" && echo "PASS skill used: banana" || { echo "FAIL skill used"; fail=1; }
-          printf '%s' "$SESSION_TEXT" | grep -q "caius-ran-command" && echo "PASS command ran: caius-ran-command" || { echo "FAIL command ran"; fail=1; }
+          # 56211 is the answer; the prompt only has the sum, so the answer must come from running the command.
+          printf '%s' "$SESSION_TEXT" | grep -q "56211" && echo "PASS command ran: 123*457 = 56211" || { echo "FAIL command ran"; fail=1; }
           exit $fail
 
       - name: Commit the screenshots to this branch (small PNG files only)

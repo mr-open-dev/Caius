@@ -19,6 +19,8 @@ jobs:
     name: Caius computer checks
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
     steps:
       - uses: actions/checkout@v4
         with:

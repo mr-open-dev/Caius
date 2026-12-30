@@ -346,7 +346,9 @@ const CUT: &str = "the connection closed before the reply was complete";
 /// Removes a leading byte-order mark from the first chunk. RUSTSEC-2026-0733: eventsource-stream panics
 /// when a stream starts with one, and a server controls that. The event format allows the mark, so it is
 /// removed here instead of being passed on.
-fn without_bom<B: AsRef<[u8]>, E>(s: impl Stream<Item = Result<B, E>> + Send) -> impl Stream<Item = Result<Vec<u8>, E>> + Send {
+fn without_bom<B: AsRef<[u8]>, E>(
+    s: impl Stream<Item = Result<B, E>> + Send,
+) -> impl Stream<Item = Result<Vec<u8>, E>> + Send {
     let mut first = true;
     s.map(move |c| {
         c.map(|b| {
@@ -358,7 +360,6 @@ fn without_bom<B: AsRef<[u8]>, E>(s: impl Stream<Item = Result<B, E>> + Send) ->
         })
     })
 }
-
 
 async fn read_anthropic<B: AsRef<[u8]>>(
     s: impl Stream<Item = reqwest::Result<B>> + Send,

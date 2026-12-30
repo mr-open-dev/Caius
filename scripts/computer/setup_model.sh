@@ -2,14 +2,22 @@
 # Starts a small local model with llama.cpp and points Caius at it, so that nothing needs setting up.
 # Usage: setup_model.sh CAIUS_HOME
 set -euo pipefail
+trap 'echo "::error title=Model setup::failed at line $LINENO"' ERR
 
 HOME_DIR="$1"
 MODEL_DIR="$HOME_DIR/models"
 mkdir -p "$MODEL_DIR" "$HOME_DIR/config"
 
 # llama.cpp prebuilt server for Linux (CPU).
-gh release download --repo ggml-org/llama.cpp --pattern '*bin-ubuntu-x64.zip' --dir "$HOME_DIR/llama" --clobber
-(cd "$HOME_DIR/llama" && unzip -q -o ./*.zip)
+mkdir -p "$HOME_DIR/llama"
+URL="$(curl -fsSL https://api.github.com/repos/ggml-org/llama.cpp/releases/latest | python3 -c '
+import json, sys
+assets = json.load(sys.stdin)["assets"]
+hit = [a["browser_download_url"] for a in assets if a["name"].endswith("bin-ubuntu-x64.zip")]
+print(hit[0])
+')"
+curl -fL --retry 3 -o "$HOME_DIR/llama/llama.zip" "$URL"
+(cd "$HOME_DIR/llama" && unzip -q -o llama.zip)
 SERVER="$(find "$HOME_DIR/llama" -name llama-server -type f | head -n 1)"
 chmod +x "$SERVER"
 LIBDIR="$(dirname "$SERVER")"

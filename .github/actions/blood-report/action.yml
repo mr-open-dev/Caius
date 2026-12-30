@@ -1,0 +1,33 @@
+name: Report Blood diagnostics
+description: Republish a captured Blood transcript as one check-run annotation, so it survives environments that cannot read the job log.
+
+inputs:
+  file:
+    description: File holding the command's combined output.
+    required: true
+  label:
+    description: Prefix that names the command in the annotation.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Publish the transcript
+      shell: bash
+      run: |
+        python3 - "${{ inputs.file }}" "${{ inputs.label }}" <<'PY'
+        import pathlib, sys
+
+        path = pathlib.Path(sys.argv[1])
+        label = sys.argv[2]
+        if not path.exists():
+            print(f"::error::{label} produced no output file at {path}")
+            raise SystemExit(0)
+        text = path.read_text(errors="replace")
+        if not text.strip():
+            print(f"::error::{label} failed with no output")
+            raise SystemExit(0)
+        # Workflow-command escaping: '%' first, then CR and LF.
+        escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error file=blood/package.blood,line=1,title={label}::{escaped[:60000]}")
+        PY

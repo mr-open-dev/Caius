@@ -51,11 +51,27 @@ jobs:
       - name: Show the toolchain
         run: |
           blood --version
-          blood show --docs std.sys.Host > /dev/null || true
 
+      # The job log is not reachable from every environment, so each failing step writes its whole
+      # output to a file and the next step republishes it as one check-run annotation.
       - name: Check the port
+        id: check
         working-directory: blood
-        run: blood check
+        run: |
+          mkdir -p "$RUNNER_TEMP/blood-check"
+          set +e
+          blood check > "$RUNNER_TEMP/blood-check/check.txt" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/blood-check/check.txt"
+          exit $status
+
+      - name: Report the check diagnostics
+        if: failure()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-check/check.txt
+          label: blood check
 
       # Style findings are advisory here: they must not hide the speed numbers.
       - name: Lint the port
@@ -65,7 +81,21 @@ jobs:
 
       - name: Run the port's tests
         working-directory: blood
-        run: blood test
+        run: |
+          mkdir -p "$RUNNER_TEMP/blood-check"
+          set +e
+          blood test > "$RUNNER_TEMP/blood-check/test.txt" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/blood-check/test.txt"
+          exit $status
+
+      - name: Report the test diagnostics
+        if: failure()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-check/test.txt
+          label: blood test
 
   speed:
     name: Measure Blood against the original Caius
@@ -103,7 +133,11 @@ jobs:
         working-directory: blood
         run: |
           mkdir -p "$OUT"
+          set +e
           blood build caius.main -o "$OUT/caius-blood" 2>&1 | tee "$OUT/blood-build.txt"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ $status -ne 0 ]; then exit $status; fi
           # `-o` may name a file or a folder; accept either and fail loudly if neither appears.
           bin="$OUT/caius-blood"
           if [ -d "$bin" ]; then bin="$(find "$bin" -type f -perm -u+x | head -n 1)"; fi
@@ -114,6 +148,13 @@ jobs:
           fi
           echo "BLOOD_BIN=$bin" >> "$GITHUB_ENV"
           "$bin" --version | tee "$OUT/blood-version.txt"
+
+      - name: Report the build diagnostics
+        if: failure()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-speed/blood-build.txt
+          label: blood build
 
       - name: Check the machine
         run: |

@@ -187,6 +187,29 @@ jobs:
           cat "$OUT/breakdown.txt"
           exit 0
 
+      # Scripts on: where the time goes when the page's scripts run (fetch, parse, files, scripts, layout).
+      - name: Break the time down with scripts on
+        run: |
+          set +e
+          python3 "$GITHUB_WORKSPACE/browser/bench/serve.py" "$SITE" 8099 >/dev/null 2>&1 &
+          sleep 2
+          {
+            echo "== scripts on"
+            for u in \
+              "http://127.0.0.1:8099/news.ycombinator.com/index.html" \
+              "http://127.0.0.1:8099/docs.rs/serde/latest/serde/index.html" \
+              "http://127.0.0.1:8099/www.rust-lang.org/index.html" \
+              "http://127.0.0.1:8099/en.wikipedia.org/wiki/Rust_(programming_language).html"; do
+              echo "== $u"
+              "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "$u" -o "$OUT/bon.png" --scripts on --time 2>&1
+            done
+            echo "== trace, scripts on (Wikipedia)"
+            CAIUS_TRACE=1 "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "http://127.0.0.1:8099/en.wikipedia.org/wiki/Rust_(programming_language).html" -o "$OUT/bon.png" --scripts on --time 2>&1 | grep -v "trace: fetch\|trace: handed" | head -60
+          } > "$OUT/breakdown-scripts.txt"
+          pkill -f "serve.py" || true
+          cat "$OUT/breakdown-scripts.txt"
+          exit 0
+
       - name: Show the results in the run summary
         if: always()
         run: |
@@ -196,6 +219,7 @@ jobs:
             echo "::notice title=Slowest file fetches (docs.rs)::$(grep 'trace: fetch' "$OUT/trace-docs.txt" | sort -k3 -rn | head -8 | cut -c1-220 | tr '\n' '|')"
             echo "::notice title=Slowest hand-overs (docs.rs)::$(grep 'trace: handed' "$OUT/trace-docs.txt" | sort -k4 -rn | head -8 | cut -c1-220 | tr '\n' '|')"
           fi
+          if [ -f "$OUT/breakdown-scripts.txt" ]; then echo "::notice title=Where the time goes (scripts on)::$(tr '\n' '|' < "$OUT/breakdown-scripts.txt" | cut -c1-3000)"; fi
           if [ -f "$OUT/breakdown.txt" ]; then echo "::notice title=Where the time goes::$(tr '\n' '|' < "$OUT/breakdown.txt" | cut -c1-3000)"; fi
           if [ -f "$OUT/fast-anything.txt" ]; then echo "::notice title=fast-anything::$(grep -E '==|--|Elapsed|Peak' "$OUT/fast-anything.txt" | tr '\n' '|' | cut -c1-3000)"; fi
           {

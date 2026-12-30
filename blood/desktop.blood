@@ -93,10 +93,11 @@ pub fn shell_page() -> str {
     let look2: str = "input,button{font:1rem/1.2 inherit;padding:12px;width:100%}pre{white-space:pre-wrap;word-break:break-word}</style>"
     let copy: str = "<title>Caius</title></head><body><h1>Caius</h1><p id=\"link\">connecting…</p>"
     let form: str = "<p><input id=\"msg\" placeholder=\"{&quot;Hello&quot;:{}}\"><button id=\"go\" onclick=\"ask()\">ask</button></p>"
+    let hints: str = "<p id=\"hints\">Try: <code>{&quot;Hello&quot;:{}}</code> <code>{&quot;ProviderList&quot;:{}}</code> <code>{&quot;ListSessions&quot;:{}}</code> <code>{&quot;Artifact&quot;:{&quot;id&quot;:&quot;a-1&quot;}}</code></p>"
     let out: str = "<pre id=\"out\"></pre><script>async function ask(){const m=document.getElementById('msg').value;"
     let post: str = "const r=await fetch('/ask',{method:'POST',body:m});const t=await r.text();"
     let show: str = "document.getElementById('out').textContent=t}</script></body></html>"
-    "$head$csp$view$look$look2$copy$form$out$post$show"
+    "$head$csp$view$look$look2$copy$form$hints$out$post$show"
 }
 
 /// One `ClientMsg`, answered. The Rust app's `ask` hands it to the daemon instead, but the Blood

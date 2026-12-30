@@ -343,11 +343,41 @@ fn stream_error(v: &Value) -> ProviderError {
 
 const CUT: &str = "the connection closed before the reply was complete";
 
+/// Some gateways prefix their event stream with a UTF-8 byte order mark, and `eventsource-stream`
+/// panics on one (RUSTSEC-2026-0733, no fixed release at the time of writing). Drop the mark here,
+/// before the parser sees a byte of it. Only the head is examined: a mark inside the stream is data,
+/// and bytes are held back only while they could still turn out to be the start of one.
+fn without_bom<B: AsRef<[u8]>>(
+    s: impl Stream<Item = reqwest::Result<B>> + Send,
+) -> impl Stream<Item = reqwest::Result<Vec<u8>>> + Send {
+    const BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
+    s.scan((false, Vec::new()), |(seen, held), item| {
+        let out = match item {
+            Err(e) => Some(Err(e)),
+            Ok(b) => {
+                held.extend_from_slice(b.as_ref());
+                if *seen {
+                    Some(Ok(std::mem::take(held)))
+                } else if held.len() < BOM.len() && BOM.starts_with(&held[..]) {
+                    None
+                } else {
+                    if held.starts_with(&BOM) {
+                        held.drain(..BOM.len());
+                    }
+                    *seen = true;
+                    Some(Ok(std::mem::take(held)))
+                }
+            }
+        };
+        std::future::Ready(out)
+    })
+}
+
 async fn read_anthropic<B: AsRef<[u8]>>(
     s: impl Stream<Item = reqwest::Result<B>> + Send,
     tx: &Tx,
 ) -> Result<(), ProviderError> {
-    let mut s = Box::pin(s.eventsource());
+    let mut s = Box::pin(without_bom(s).eventsource());
     let mut call: Option<(String, String, String)> = None;
     let (mut usage, mut truncated) = (Usage::default(), false);
     while let Some(ev) = s.next().await {
@@ -403,7 +433,7 @@ async fn read_openai<B: AsRef<[u8]>>(
     s: impl Stream<Item = reqwest::Result<B>> + Send,
     tx: &Tx,
 ) -> Result<(), ProviderError> {
-    let mut s = Box::pin(s.eventsource());
+    let mut s = Box::pin(without_bom(s).eventsource());
     let mut calls: Vec<(u64, String, String, String)> = vec![];
     let mut finish: Option<String> = None;
     while let Some(ev) = s.next().await {
@@ -595,6 +625,53 @@ mod tests {
         );
     }
 
+
+    #[tokio::test]
+    async fn without_bom_drops_a_mark_at_the_head_only() {
+        fn stream(chunks: Vec<Vec<u8>>) -> impl Stream<Item = reqwest::Result<Vec<u8>>> + Send {
+            let items: Vec<reqwest::Result<Vec<u8>>> = chunks.into_iter().map(Ok).collect();
+            futures::stream::iter(items)
+        }
+        async fn join(chunks: Vec<Vec<u8>>) -> Vec<u8> {
+            let mut s = without_bom(stream(chunks));
+            let mut out = vec![];
+            while let Some(item) = s.next().await {
+                out.extend_from_slice(&item.unwrap());
+            }
+            out
+        }
+        let bom = vec![0xEFu8, 0xBB, 0xBF];
+        let head = join(vec!["data: 1\n\n".into()]).await;
+        assert_eq!(head, "data: 1\n\n".as_bytes().to_vec());
+        let marked = join(vec![bom.clone(), "data: 2\n\n".into()]).await;
+        assert_eq!(marked, "data: 2\n\n".as_bytes().to_vec());
+        // A mark that arrives in pieces is still one mark.
+        let split = join(vec![vec![0xEFu8], vec![0xBB], vec![0xBF], "x".into()]).await;
+        assert_eq!(split, b"x".to_vec());
+        // Inside the stream the same bytes are data, not a mark.
+        let tail = join(vec!["a".into(), [bom.as_slice(), b"bc"].concat()]).await;
+        assert_eq!(tail, [b"a".to_vec(), bom, b"bc".to_vec()].concat());
+    }
+
+    #[tokio::test]
+    async fn anthropic_stream_with_a_mark_at_the_head() {
+        let s = MockServer::start().await;
+        let body = [
+            r#"{"type":"message_start","message":{"usage":{}}}"#,
+            r#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"ok"}}"#,
+            r#"{"type":"message_stop"}"#,
+        ]
+        .map(|l| format!("data: {l}\n\n"))
+        .concat();
+        let marked = format!("\u{feff}{body}");
+        Mock::given(path("/v1/messages"))
+            .respond_with(ResponseTemplate::new(200).set_body_raw(marked, "text/event-stream"))
+            .mount(&s)
+            .await;
+        let p = build("a", &cfg(ProviderKind::Anthropic, &s.uri()), Some("k".into())).unwrap();
+        let ev: Vec<_> = collect(&p).await.into_iter().map(Result::unwrap).collect();
+        assert_eq!(ev[0], ModelEvent::TextDelta("ok".into()));
+    }
     #[tokio::test]
     async fn openai_stream_with_split_tool_call_and_bad_json() {
         let s = serve(

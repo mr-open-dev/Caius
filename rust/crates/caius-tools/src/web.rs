@@ -8,6 +8,43 @@ pub struct WebSearch;
 
 const MAX_BODY: usize = 3 * 1024 * 1024;
 
+/// Characters a terminal acts on rather than prints, which is how a fetched page can reach a shell
+/// (RUSTSEC-2026-0736): `html2text` copies a document's own escape sequences out unchanged, and so does
+/// the plain-text path below. Tab and newline stay, because they are what the page is laid out with.
+fn hidden(c: char) -> bool {
+    let n = c as u32;
+    n < 0x20 || (0x7f..=0x9f).contains(&n) || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+fn printable(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => {
+                // One escape sequence: an introducer, its parameter and intermediate bytes, then a
+                // final byte. Whatever the sequence would have done, it does not happen here.
+                if chars.peek() == Some(&'[') {
+                    chars.next();
+                    while let Some(&n) = chars.peek() {
+                        let c = n as u32;
+                        if (0x30..=0x3f).contains(&c) || (0x20..=0x2f).contains(&c) {
+                            chars.next();
+                        } else {
+                            break;
+                        }
+                    }
+                }
+                chars.next();
+            }
+            '\n' | '\t' => out.push(c),
+            c if hidden(c) => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// Only globally routable addresses may be fetched (TL-29).
 pub fn is_public_ip(ip: IpAddr) -> bool {
     match ip {
@@ -110,6 +147,7 @@ pub async fn fetch_text(url: &str, cap_tokens: u32) -> Result<String, ToolError>
         } else {
             String::from_utf8_lossy(&body).into_owned()
         };
+        let text = printable(&text);
         return Ok(format!("[{} {u}]\n{}", status.as_u16(), cap_output(&text, cap_tokens, "")));
     }
     msg("too many redirects")
@@ -238,6 +276,23 @@ impl Tool for WebSearch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_cannot_put_escapes_in_the_terminal() {
+        let raw = "read\u{1b}[31m this \u{1b}[0m\nand \u{1b}M done";
+        assert_eq!(printable(raw), "read this \nand  done");
+        assert_eq!(printable("a\u{202e}b"), "ab");
+        assert_eq!(printable("\u{7}bell\u{0}"), "bell");
+        let kept = printable("laid\tout\nplain");
+        assert_eq!(kept, "laid\tout\nplain");
+        // The advisory's own route: `from_read` puts an anchor's href bytes in the footnote list,
+        // unescaped in 0.17.4. Whatever the page claimed, the text that leaves here has no escape.
+        let html = "<p>see </p><a href=\"\u{1b}[2Tclick\">here</a>";
+        let text = html2text::from_read(html.as_bytes(), 60).unwrap();
+        let clean = printable(&text);
+        assert!(!clean.contains('\u{1b}'), "the escape is gone: {clean:?}");
+        assert!(clean.contains("here"), "the link text stays: {clean:?}");
+    }
 
     #[test]
     fn private_ranges_are_blocked() {

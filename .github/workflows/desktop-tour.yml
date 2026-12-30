@@ -42,13 +42,25 @@ jobs:
       - name: Build the desktop app
         working-directory: rust
         run: |
-          cargo build --release --locked -p caius-app > "$RUNNER_TEMP/app.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Desktop build failed" "$RUNNER_TEMP/app.log" 60; exit 1; }
+          cargo build --release --locked -p caius-app -p caius-cli > "$RUNNER_TEMP/app.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Desktop build failed" "$RUNNER_TEMP/app.log" 60; exit 1; }
           tail -n 3 "$RUNNER_TEMP/app.log"
 
       - name: Start the local model for the desktop app
         run: |
           echo "CAIUS_HOME=$RUNNER_TEMP/caius" >> "$GITHUB_ENV"
           bash scripts/computer/setup_model.sh "$RUNNER_TEMP/caius"
+
+      - name: Install a test skill and allow tools (test computer only)
+        run: |
+          set -e
+          mkdir -p "$CAIUS_HOME/tour-skill-src/tour-skill"
+          printf '%s\n' '---' 'name: tour-skill' 'description: Answers with the word banana when asked for the tour word.' '---' '' 'When asked for the tour word, answer with the single word banana.' > "$CAIUS_HOME/tour-skill-src/tour-skill/SKILL.md"
+          export PATH="$GITHUB_WORKSPACE/rust/target/release:$PATH"
+          caius skill add "$CAIUS_HOME/tour-skill-src/tour-skill"
+          caius skill enable tour-skill --yes
+          caius skill list | grep tour-skill
+          # Test computer only: this runner is thrown away and holds no secrets.
+          printf '\n[permissions]\nlevel = "full"\n' >> "$CAIUS_HOME/config/config.toml"
 
       - name: Start the virtual screen and start recording
         run: |
@@ -89,6 +101,21 @@ jobs:
           DISPLAY=:99 xdotool key Return || true
           sleep 90
           DISPLAY=:99 import -window root "$T/04-reply.png"
+          # Use the installed skill with /tour-skill in the chat.
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 517 click 1 || true
+          sleep 1
+          DISPLAY=:99 xdotool type --delay 60 "/tour-skill what is the tour word?" || true
+          DISPLAY=:99 xdotool key Return || true
+          sleep 90
+          DISPLAY=:99 import -window root "$T/05-skill.png"
+          # Ask the local model to run a command with its tool.
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 517 click 1 || true
+          sleep 1
+          DISPLAY=:99 xdotool type --delay 60 "Use the run_command tool to run: echo caius-ran-command" || true
+          DISPLAY=:99 xdotool key Return || true
+          sleep 120
+          DISPLAY=:99 import -window root "$T/06-command.png"
+          sleep 3
 
       - name: Stop the recording and the app
         if: always()
@@ -98,6 +125,18 @@ jobs:
           pkill -f "caius-app" || true
           pkill -f "Xvfb :99" || true
           ls -la "$RUNNER_TEMP/tour" || true
+
+      - name: Check the saved chats (skill and command)
+        run: |
+          export PATH="$GITHUB_WORKSPACE/rust/target/release:$PATH"
+          E="$RUNNER_TEMP/tour/export"
+          caius export "$E" > "$RUNNER_TEMP/tour/export.log" 2>&1 || true
+          cat "$RUNNER_TEMP/tour/export.log"
+          SESSION_TEXT=$(grep -rh . "$E" 2>/dev/null || true)
+          fail=0
+          printf '%s' "$SESSION_TEXT" | grep -qi "banana" && echo "PASS skill used: banana" || { echo "FAIL skill used"; fail=1; }
+          printf '%s' "$SESSION_TEXT" | grep -q "caius-ran-command" && echo "PASS command ran: caius-ran-command" || { echo "FAIL command ran"; fail=1; }
+          exit $fail
 
       - name: Commit the screenshots to this branch (small PNG files only)
         if: always()

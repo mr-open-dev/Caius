@@ -98,7 +98,7 @@ pub fn state_encode(s: caius.State) -> str {
 pub fn load_state() -> caius.State needs { std.sys.Env, std.sys.Fs } fails { caius.Fault } {
     let path: str = caius.state_path()
     let text: str = try {
-        caius.read_file(path)
+        caius.read_file(path)?
     } catch {
         caius.Fault.Io { .. } => caius.empty_state_json(),
         caius.Fault.BadJson { .. } => caius.empty_state_json(),
@@ -139,7 +139,7 @@ pub fn alloc_id(mut s: caius.State) -> str {
 /// Reads one string field from a stored JSON item; empty when malformed.
 pub fn doc_field_of(item: str, key: str) -> str {
     let doc: std.json.Doc = try {
-        caius.parse_json(item)
+        caius.parse_json(item)?
     } catch {
         caius.Fault.BadJson { .. } => return "",
     }
@@ -178,13 +178,13 @@ pub fn remove_item(items: Vec<str>, key: str, value: str) -> Vec<str> {
 pub fn log_line(line: str) needs { std.sys.Env, std.sys.Fs } {
     let path: str = "${caius.logs_dir()}/caius.log"
     let prefix: str = try {
-        caius.read_file(path)
+        caius.read_file(path)?
     } catch {
         caius.Fault.Io { .. } => "",
         caius.Fault.BadJson { .. } => "",
     }
     try {
-        caius.write_file(path, "$prefix$line\n")
+        caius.write_file(path, "$prefix$line\n")?
     } catch {
         caius.Fault.Io { .. } => {},
     }

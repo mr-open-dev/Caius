@@ -196,7 +196,7 @@ pub fn show_node(n: std.json.DocNode, pad: u64, depth: u64) -> str {
 
 /// Prints a JSON document in Caius's plain-text style.
 pub fn show_json(text: str) needs { std.sys.Stdio } fails { caius.Fault } {
-    let doc: std.json.Doc = caius.parse_json(text)
+    let doc: std.json.Doc = caius.parse_json(text)?
     let body: str = caius.show_node(doc.root(), 0u64, 0u64).trim_end()
     if body.is_empty() {
         caius.emit("(nothing yet)\n")

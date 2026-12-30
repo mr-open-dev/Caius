@@ -150,7 +150,7 @@ pub fn run_start(a: caius.Args) -> u8
 pub fn start_entry(a: caius.Args) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } {
     try {
-        caius.run_start(a)
+        caius.run_start(a)?
     } catch {
         e => {
             caius.emit_err("caius: ${caius.Fault.text(e)}")

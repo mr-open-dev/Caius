@@ -4,7 +4,7 @@ namespace caius
 pub fn doctor_entry() -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } {
     try {
-        caius.run_doctor()
+        caius.run_doctor()?
     } catch {
         e => {
             caius.emit_err("caius: ${caius.Fault.text(e)}")

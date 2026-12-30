@@ -13,9 +13,9 @@ pub fn Fault.text(e: caius.Fault) -> str {
     match e {
         .Io { msg } => "io: $msg",
         .BadJson { msg } => "invalid json: $msg",
-        .Usage { msg } => msg,
-        .Missing { msg } => msg,
-        .Remote { msg } => msg,
+        .Usage { msg } => msg.clone(),
+        .Missing { msg } => msg.clone(),
+        .Remote { msg } => msg.clone(),
     }
 }
 

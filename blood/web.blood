@@ -70,7 +70,7 @@ pub fn main() -> u8 {
             let parts: Vec<str> = first.split(" ")
             let path: str = if parts.len() > 1u64 { parts[1] } else { "/" }
             let reply: str = try {
-                caius.web.handle_get(path)
+                caius.web.handle_get(path)?
             } catch {
                 e => caius.web.response("500 Internal Server Error", "application/json", "{\"error\":\"${caius.Fault.text(e)}\"}"),
             }

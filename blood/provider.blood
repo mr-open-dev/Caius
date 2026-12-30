@@ -186,6 +186,6 @@ pub fn reply_from_body(body: str, kind: str) -> str fails { caius.Fault } {
 pub fn chat_request(p: caius.Provider, model: str, prompt: str) -> str
     needs { std.sys.Env, std.sys.Net, std.sys.Fs } fails { caius.Fault } {
     let body: str = caius.request_body(p, model, prompt)
-    let reply: caius.HttpReply = caius.http_post(caius.endpoint_for(p), body, caius.auth_headers(p))?
-    caius.reply_from_body(reply.body, p.kind)?
+    let reply: str = caius.http_post(caius.endpoint_for(p), body, caius.auth_headers(p))?
+    caius.reply_from_body(reply, p.kind)?
 }

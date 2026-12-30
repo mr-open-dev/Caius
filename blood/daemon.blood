@@ -1,7 +1,7 @@
 /// Local daemon (`caius serve` / `caius stop`) over a loopback TCP control socket.
 namespace caius
 
-pub fn endpoint_doc() -> std.json.Doc fails { caius.Fault } {
+pub fn endpoint_doc() -> std.json.Doc needs { std.sys.Fs } fails { caius.Fault } {
     caius.parse_json(caius.read_file(caius.endpoint_path())?)?
 }
 
@@ -27,13 +27,23 @@ pub fn run_serve() -> u8
     let port: u16 = try {
         std.sys.Net.local_port(listener)?
     } catch {
-        std.sys.IoError { .. } => fail caius.Fault.Io { msg: "cannot read the daemon port" },
+        std.sys.IoError { .. } => {
+            std.sys.Net.close_quiet(move listener)
+            fail caius.Fault.Io { msg: "cannot read the daemon port" }
+        },
     }
-    caius.write_file(caius.endpoint_path(), caius.jobj([
-        caius.ju64_field("port", port.to_u64()),
-        caius.jstr_field("token", "caius-blood"),
-        caius.jstr_field("version", "0.1.0"),
-    ]))?
+    try {
+        caius.write_file(caius.endpoint_path(), caius.jobj([
+            caius.ju64_field("port", port.to_u64()),
+            caius.jstr_field("token", "caius-blood"),
+            caius.jstr_field("version", "0.1.0"),
+        ]))?
+    } catch {
+        e => {
+            std.sys.Net.close_quiet(move listener)
+            fail e
+        },
+    }
     caius.emit("caius daemon listening on 127.0.0.1:${port.to_u64()}\n")
     loop {
         let fd: std.os.Fd = try {
@@ -77,7 +87,7 @@ pub fn run_stop() -> u8
         return 0u8
     }
     try {
-        let port: u64 = caius.daemon_port()
+        let port: u64 = caius.daemon_port()?
         let addr: std.sys.SocketAddr = std.sys.SocketAddr.localhost(port.to_u16())
         let fd: std.os.Fd = try {
             std.sys.Net.connect(addr, .None)?
@@ -114,7 +124,7 @@ pub fn run_stop() -> u8
 pub fn serve_entry() -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } {
     try {
-        caius.run_serve()
+        caius.run_serve()?
     } catch {
         e => {
             caius.emit_err("caius: ${caius.Fault.text(e)}")

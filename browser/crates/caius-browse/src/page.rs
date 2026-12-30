@@ -103,7 +103,7 @@ pub struct Page {
     queue: Arc<Queue>,
     ways: Arc<Ways>,
     js: Option<Js>,
-    scripts_seen: Vec<NodeId>,
+    scripts_seen: HashSet<NodeId>,
     painter: Option<(u32, u32, VelloCpuImageRenderer)>,
     pub notes: Vec<Note>,
     /// Numbers the agent uses for things it can click.
@@ -368,7 +368,7 @@ impl Page {
             queue,
             ways,
             js: None,
-            scripts_seen: vec![],
+            scripts_seen: HashSet::new(),
             painter: None,
             notes: vec![],
             refs: vec![],
@@ -753,6 +753,9 @@ impl Page {
     /// Lets timers run until nothing is due for a while. Waiting is skipped, not done.
     pub fn settle(&mut self, ahead: f64, end: f64, load: &dyn Fn(&Url) -> Result<String, String>) {
         let stop = clock::now() + ahead;
+        // Looking through the whole page for new scripts costs more than a timer does, so it is done every
+        // 50 ms of page time, and once more at the end. A script added by a timer runs at most 50 ms late.
+        let mut looked = f64::NEG_INFINITY;
         for _ in 0..600 {
             let Some(at) = self.js.as_mut().and_then(Js::next) else { break };
             if at > stop || clock::real() > end {
@@ -763,6 +766,15 @@ impl Page {
                 js.tick();
             }
             self.after_scripts();
+            if at - looked >= 50.0 {
+                looked = at;
+                let more = self.new_scripts();
+                if !more.is_empty() {
+                    self.run_all(more, load, end);
+                }
+            }
+        }
+        if clock::real() <= end {
             let more = self.new_scripts();
             if !more.is_empty() {
                 self.run_all(more, load, end);

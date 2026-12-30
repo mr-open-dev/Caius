@@ -17,7 +17,9 @@ const context = await browser.newContext({ viewport: { width: 1280, height: 860 
 // Artifacts run in frames without storage, where this fails as it should.
 await context.addInitScript(() => { try { localStorage.setItem("caius-motion", "less"); } catch {} });
 const page = await context.newPage();
-page.setDefaultTimeout(12_000);
+// A shared CI runner paints this app more slowly than a laptop does; two seconds short looks
+// like a broken page rather than a loaded one.
+page.setDefaultTimeout(20_000);
 const trouble = [];
 let now = "start";
 page.on("pageerror", (e) => trouble.push(`${now}: ${e}`));

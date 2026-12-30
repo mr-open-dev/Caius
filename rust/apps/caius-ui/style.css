@@ -353,3 +353,39 @@ a.btn { text-decoration: none; color: inherit; } a.btn.go { color: var(--on-acce
 .onboard { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; margin: 18px auto 0; max-width: 440px; }
 .onboard p { width: 100%; margin: 0; color: var(--soft); }
 .onboard input { flex: 1; min-width: 180px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 22px; background: var(--tile); color: inherit; font: inherit; }
+
+/* Memory page */
+.mem-find { position: relative; display: block; }
+.mem-find .ico { position: absolute; left: 11px; top: 10px; width: 16px; height: 16px; color: var(--hint); }
+.mem-find .in { padding-left: 34px; }
+.mem-ib.on { background: var(--chosen); color: var(--accent-ink); }
+.pane .mem-find { margin-bottom: 16px; }
+/* Memory */
+.view:has(.mem) { overflow-y: auto; }
+.mem { width: min(720px, 100%); margin: 0 auto; padding: 30px 24px 90px; }
+.mem-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.mem-head h1 { font-size: 26px; }
+.mem-head .mem-find { width: 210px; }
+.mem-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 15px; background: var(--raise); }
+.mem-add:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.mem-add .in { flex: 1 1 220px; width: auto; border: 0; background: none; outline: none; font-size: 15px; }
+.mem-none { margin-top: 40px; text-align: center; color: var(--soft); }
+.mem-shelf { margin-top: 34px; }
+.mem-shelf > .soft { margin-top: 1px; font-size: 13px; }
+.mem-shelf ul { list-style: none; margin: 9px 0 0; padding: 0; }
+.fact { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.fact-body { flex: 1; min-width: 0; }
+.fact-text { font-size: 15.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.fact-from { margin-top: 3px; font-size: 12.5px; color: var(--soft); }
+.fact-from i { display: inline-block; width: 3px; height: 3px; margin: 0 7px 3px; border-radius: 50%; background: var(--hint); }
+.fact-acts { display: flex; opacity: .55; transition: opacity .12s; }
+.fact:hover .fact-acts, .fact:focus-within .fact-acts { opacity: 1; }
+.fact-acts .ico { width: 16px; height: 16px; }
+.fact-acts .on .ico { fill: currentColor; }
+.mem-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 16px; border-radius: 12px; background: var(--ink); color: var(--bg); box-shadow: var(--shade); }
+.mem-toast .btn { color: inherit; font-weight: 600; }
+.mem-toast .btn:hover { background: color-mix(in srgb, var(--bg) 18%, transparent) !important; }
+.mem { padding-top: 20px; }
+.fact-acts { opacity: 1; }
+.mem-toast { bottom: 76px; }
+.mem-head .mem-find { width: 150px; }

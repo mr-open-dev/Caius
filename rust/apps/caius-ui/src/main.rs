@@ -17,6 +17,7 @@ mod fire;
 mod gallery;
 mod icons;
 mod library;
+mod memory;
 mod live;
 mod omni;
 mod pages;
@@ -735,6 +736,7 @@ fn Root() -> impl IntoView {
                 Page::Code => view! { <settings::Code/> }.into_any(),
                 Page::Projects => view! { <projects::Projects/> }.into_any(),
                 Page::Plugins => view! { <connect::Plugins/> }.into_any(),
+                Page::Memory => view! { <memory::Memory/> }.into_any(),
                 p => view! { <pages::Data page=p/> }.into_any(),
             }}
             <Show when=move || app.menu.get() == Menu::Search><shell::Search/></Show>

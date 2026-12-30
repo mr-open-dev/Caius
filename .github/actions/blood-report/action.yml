@@ -10,6 +10,14 @@ inputs:
   label:
     description: Prefix that names the command in the annotation and the check run.
     required: true
+  level:
+    description: Annotation level for the printed pieces (error, warning or notice).
+    required: false
+    default: error
+  conclusion:
+    description: Conclusion carried by the full-transcript check run (failure, neutral, success).
+    required: false
+    default: failure
 
 runs:
   using: composite
@@ -19,7 +27,7 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        python3 - "${{ inputs.file }}" "${{ inputs.label }}" <<'PY'
+        python3 - "${{ inputs.file }}" "${{ inputs.label }}" "${{ inputs.level }}" "${{ inputs.conclusion }}" <<'PY'
         import json
         import os
         import pathlib
@@ -29,6 +37,8 @@ runs:
 
         path = pathlib.Path(sys.argv[1])
         label = sys.argv[2]
+        level = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else "error"
+        conclusion = sys.argv[4] if len(sys.argv) > 4 and sys.argv[4] else "failure"
 
         def chunks(text, size, limit=None):
             """Split text on line boundaries into pieces no longer than `size` characters."""
@@ -64,7 +74,7 @@ runs:
         pieces = chunks(text, 2800, limit=10)
         for index, piece in enumerate(pieces, 1):
             title = f"{label} ({index}/{len(pieces)})" if len(pieces) > 1 else label
-            print(f"::error file=blood/package.blood,line=1,title={title}::{escape(piece)}")
+            print(f"::{level} file=blood/package.blood,line=1,title={title}::{escape(piece)}")
         if len(chunks(text, 2800)) > len(pieces):
             print(f"::notice::{label} printed {len(pieces)} annotation pieces; the whole transcript is on the `{label} log` check run")
 
@@ -83,7 +93,7 @@ runs:
                     "name": name,
                     "head_sha": sha,
                     "status": "completed",
-                    "conclusion": "failure",
+                    "conclusion": conclusion,
                     "output": {
                         "title": f"{label} output ({len(text)} bytes)",
                         "summary": f"Full output of `{label}`. Read it with: "

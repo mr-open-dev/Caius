@@ -194,6 +194,17 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # The run summary and the artifact live outside the API realm, so the report is also
+      # published as a check run, which `gh api repos/<repo>/check-runs/<id>` returns in full.
+      - name: Publish the speed report
+        if: always()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-speed/results/summary.md
+          label: blood speed report
+          level: notice
+          conclusion: success
+
       - name: Keep the results
         if: always()
         uses: actions/upload-artifact@v4

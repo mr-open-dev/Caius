@@ -180,6 +180,10 @@ jobs:
               code="$(curl -s -o /dev/null -w '%{http_code}' "$2")"
               if [ "$code" = "$3" ]; then pass "$1"; else miss "$1" "got $code want $3"; fi
             }
+            check_post_code() {
+              code="$(curl -s -o /dev/null -w '%{http_code}' -X POST -d "$3" "$2")"
+              if [ "$code" = "$4" ]; then pass "$1"; else miss "$1" "got $code want $4"; fi
+            }
             check_header() {
               headers="$(curl -s -D - -o /dev/null "$2" | tr 'A-Z' 'a-z')"
               case "$headers" in
@@ -195,7 +199,8 @@ jobs:
             check_post   "ask ListSessions"      http://127.0.0.1:3199/ask '{"ListSessions":{}}' s-1
             check_post   "ask Artifact"          http://127.0.0.1:3199/ask '{"Artifact":{"id":"a-1"}}' '<h1>hi</h1>'
             check_post   "ask unhandled variant" http://127.0.0.1:3199/ask '{"Interrupt":{"session":"s-1"}}' 'not one of them'
-            check_code   "ask junk refused"      http://127.0.0.1:3199/ask 400
+            check_post_code "ask junk refused 400"   http://127.0.0.1:3199/ask 'not json' 400
+            check_post_code "ask unknown id 400"     http://127.0.0.1:3199/ask '{"Artifact":{"id":"zz"}}' 400
             check_code   "ask needs POST"        http://127.0.0.1:3199/ask 405
             check_body   "artifact served"       http://127.0.0.1:3199/artifact/a-1 '<h1>hi</h1>'
             check_header "artifact no network"   http://127.0.0.1:3199/artifact/a-1 "content-security-policy: default-src 'none'"

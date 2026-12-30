@@ -198,41 +198,40 @@ jobs:
         continue-on-error: true
         run: |
           {
-            sudo apt-get install -y qemu-user-static libc6-arm64-cross libc6-dev-arm64-cross gcc-aarch64-linux-gnu
-            # Blood links an arm64 glibc target through Clang, which needs a wrapper that names the
-            # target, the cross sysroot and the cross GCC crt objects. Without it ld.lld picks up the
-            # host's Scrt1.o and every library lookup fails.
-            gcc_dir="$(ls -d /usr/lib/gcc-cross/aarch64-linux-gnu/* 2>/dev/null | sort -V | tail -n 1)"
-            mkdir -p "$OUT/ccbin"
-            {
-              echo '#!/bin/sh'
-              echo "exec clang --target=aarch64-unknown-linux-gnu --sysroot=/usr/aarch64-linux-gnu -B$gcc_dir -L/usr/aarch64-linux-gnu/lib \"$@\""
-            } > "$OUT/ccbin/aarch64-unknown-linux-gnu-clang"
-            chmod +x "$OUT/ccbin/aarch64-unknown-linux-gnu-clang"
-            cat "$OUT/ccbin/aarch64-unknown-linux-gnu-clang"
-            export BLOOD_CC="$OUT/ccbin/aarch64-unknown-linux-gnu-clang"
-            working="$OUT/qemu"
-            mkdir -p "$working"
-            sysroot=/usr/aarch64-linux-gnu
             set +e
-            (cd blood && blood build caius.desktop.main --target linux-arm64 -o "$working/caius-desktop-arm64") > "$OUT/arm64-build.txt" 2>&1
-            (cd blood && blood build caius.browse.main --target linux-arm64 -o "$working/caius-browse-arm64") >> "$OUT/arm64-build.txt" 2>&1
-            set -e
-            tail -n 20 "$OUT/arm64-build.txt"
-            shell="$working/caius-desktop-arm64"
-            if [ -d "$shell" ]; then shell="$(find "$shell" -type f -perm -u+x | head -n 1)"; fi
-            browse="$working/caius-browse-arm64"
-            if [ -d "$browse" ]; then browse="$(find "$browse" -type f -perm -u+x | head -n 1)"; fi
-            if [ ! -x "$shell" ] || [ ! -x "$browse" ]; then echo "cross build produced no binaries, nothing to run"; exit 1; fi
+            sudo apt-get install -y qemu-user-static libc6-arm64-cross libc6-dev-arm64-cross gcc-aarch64-linux-gnu
+            working="$OUT/qemu"
+            mkdir -p "$working/ccbin"
+            sysroot=/usr/aarch64-linux-gnu
+            cross_build() {
+              (cd blood && blood build "$1" --target linux-arm64 -o "$2")
+            }
+            cross_build caius.desktop.main "$working/caius-desktop-arm64" > "$OUT/arm64-build.txt" 2>&1
+            if [ ! -s "$working/caius-desktop-arm64" ] && [ -z "$(find "$working" -name 'caius-desktop-arm64*' -size +1k 2>/dev/null)" ]; then
+              # Blood links an arm64 glibc target through Clang, which does not know where a cross
+              # sysroot's CRT objects live. The documented fix is a compiler wrapper named after the
+              # triple; hand it the GCC driver, which does know.
+              echo "plain cross link produced nothing, retrying through a gcc-driver wrapper" >> "$OUT/arm64-build.txt"
+              printf '#!/bin/sh\nexec aarch64-linux-gnu-gcc "$@"\n' > "$working/ccbin/aarch64-unknown-linux-gnu-clang"
+              chmod +x "$working/ccbin/aarch64-unknown-linux-gnu-clang"
+              export BLOOD_CC="$working/ccbin/aarch64-unknown-linux-gnu-clang"
+              cross_build caius.desktop.main "$working/caius-desktop-arm64" >> "$OUT/arm64-build.txt" 2>&1
+            fi
+            cross_build caius.browse.main "$working/caius-browse-arm64" >> "$OUT/arm64-build.txt" 2>&1
+            tail -n 25 "$OUT/arm64-build.txt"
+            shell="$(find "$working" -type f -perm -u+x -name '*desktop*' | head -n 1)"
+            browse="$(find "$working" -type f -perm -u+x -name '*browse*' | head -n 1)"
+            if [ -z "$shell" ] || [ -z "$browse" ]; then echo "cross build produced no binaries, nothing to run"; exit 1; fi
             file "$shell"
             fail=0
             out="$(qemu-aarch64 -L "$sysroot" "$browse" --policy 2>&1)"; code=$?
             echo "browse --policy exit: $code"
-            echo "$out" | head -n 20
+            echo "$out" | head -n 6
             if [ $code -ne 0 ]; then fail=1; fi
             case "$out" in *"169.254.169.254"*) echo "ok    arm64 policy names the metadata address" ;; *) echo "FAIL  arm64 policy names the metadata address"; fail=1 ;; esac
-            out="$(qemu-aarch64 -L "$sysroot" "$browse" "javascript:alert(1)" 2>&1)"; code=$?
-            if [ $code -eq 2 ]; then echo "ok    arm64 refuses javascript:"; else echo "FAIL  arm64 refuses javascript: ($code) $out"; fail=1; fi
+            case "$out" in *"is in your own network"*) echo "ok    arm64 refuses a public page reaching into the network" ;; *) echo "FAIL  arm64 refuses a public page reaching into the network"; fail=1 ;; esac
+            out="$(qemu-aarch64 -L "$sysroot" "$browse" "file:///etc/passwd" 2>&1)"; code=$?
+            if [ $code = 2 ]; then echo "ok    arm64 refuses file:"; else echo "FAIL  arm64 refuses file: (exit $code) $out"; fail=1; fi
             home="$working/home"
             mkdir -p "$home/data"
             printf '%s\n' '{"providers":[],"default_provider":"","default_model":"","next_id":2,"sessions":[{"id":"s-1","title":"arm64 session"}],"memories":[],"decisions":[],"projects":[],"mcps":[],"skills":[],"devices":[],"routines":[],"artifacts":[{"id":"a-1","kind":"html","body":"<h1>arm</h1>"}],"trusts":[],"usage":[]}' > "$home/data/caius-state.json"
@@ -240,16 +239,16 @@ jobs:
             pid=$!
             ready=0
             for _ in $(seq 1 80); do
-              if curl -fsS -o /dev/null http://127.0.0.1:3198/status; then ready=1; break; fi
+              if curl -fsS -o /dev/null http://127.0.0.1:3198/status 2>/dev/null; then ready=1; break; fi
               sleep 0.25
             done
             if [ "$ready" = 1 ]; then echo "ok    arm64 shell binds its port"; else echo "FAIL  arm64 shell binds its port"; cat "$OUT/arm64-shell.log"; fail=1; fi
             body="$(curl -s -X POST -d '{"ListSessions":{}}' http://127.0.0.1:3198/ask 2>&1)"
             case "$body" in *"s-1"*) echo "ok    arm64 shell answers a ClientMsg" ;; *) echo "FAIL  arm64 shell answers a ClientMsg: $body"; fail=1 ;; esac
             headers="$(curl -s -D - -o /dev/null http://127.0.0.1:3198/artifact/a-1 | tr 'A-Z' 'a-z')"
-            case "$headers" in *"content-security-policy: default-src 'none'"*) echo "ok    arm64 artifact carries the policy" ;; *) echo "FAIL  arm64 artifact carries the policy: $headers"; fail=1 ;; esac
-            kill $pid 2>/dev/null || true
-            wait $pid 2>/dev/null || true
+            case "$headers" in *"content-security-policy: default-src 'none'"*) echo "ok    arm64 artifact carries the policy" ;; *) echo "FAIL  arm64 artifact carries the policy"; fail=1 ;; esac
+            kill $pid 2>/dev/null
+            wait $pid 2>/dev/null
             echo "--- checks complete (fail=$fail)"
             exit $fail
           } > "$OUT/arm64-run.txt" 2>&1

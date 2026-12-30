@@ -80,7 +80,23 @@ jobs:
       - name: Lint the port
         working-directory: blood
         continue-on-error: true
-        run: blood lint
+        run: |
+          mkdir -p "$RUNNER_TEMP/blood-check"
+          set +e
+          blood lint > "$RUNNER_TEMP/blood-check/lint.txt" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/blood-check/lint.txt"
+          exit $status
+
+      - name: Publish the lint findings
+        if: always()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-check/lint.txt
+          label: blood lint
+          level: notice
+          conclusion: neutral
 
       - name: Run the port's tests
         working-directory: blood
@@ -93,12 +109,14 @@ jobs:
           cat "$RUNNER_TEMP/blood-check/test.txt"
           exit $status
 
-      - name: Report the test diagnostics
-        if: failure()
+      - name: Publish the test run
+        if: always()
         uses: ./.github/actions/blood-report
         with:
           file: ${{ runner.temp }}/blood-check/test.txt
           label: blood test
+          level: notice
+          conclusion: success
 
   speed:
     name: Measure Blood against the original Caius

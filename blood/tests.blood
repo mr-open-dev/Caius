@@ -335,13 +335,13 @@ test "private addresses are seen through every spelling" {
         "http://[fd00::1]", "http://[fe80::1]", "http://[::]", "http://[64:ff9b::7f00:1]",
         "http://[2002:7f00:1::]", "http://172.16.0.1", "http://100.64.0.1:8080",
     ]
-    assert caius.browse.private_misses(inside, true) == "[]"
+    assert caius.private_misses(inside, true) == "[]"
     // A name that *resolves* somewhere private slips through: the Rust crate resolves before it
     // connects, and `std.sys.Net` in Blood 0.0.27 does not resolve names at all.
     let outside: Vec<str> = ["https://example.com", "http://8.8.8.8", "http://[2606:4700::1111]",
         "https://localhost.example.com", "http://172.32.0.1", "http://100.128.0.1",
         "http://172.32.0.1.attacker.example", ""]
-    assert caius.browse.private_misses(outside, false) == "[]"
+    assert caius.private_misses(outside, false) == "[]"
 }
 
 test "a public page cannot reach into the network" {

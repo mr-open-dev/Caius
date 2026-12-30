@@ -1,7 +1,7 @@
 # Caius in Blood
 
-A second implementation of the Caius terminal program, its background daemon and the web console,
-written in [Blood](https://github.com/anomalyco/blood) — a pre-alpha, statically typed, native
+A second implementation of the Caius terminal program, its background daemon, the web console and the
+desktop shell, written in [Blood](https://github.com/anomalyco/blood) — a pre-alpha, statically typed, native
 language with capabilities (`needs`), checked failures (`fails`) and linear file descriptors.
 
 The point of this folder is two things at once:
@@ -26,6 +26,7 @@ Nothing here shares code with `rust/`. It is a re-implementation against the sam
 | `mcp`, `skill`, `memory`, `decision`, `project`, `device`, `remote`, `routine`, `session`, `artifact`, `trust`, `usage`, `export` | `caius-cli`, `caius-store`, `caius-config` | `commands.blood` |
 | Session, memory and usage state under `CAIUS_HOME` | `caius-store` (SQLite) | `state.blood` (JSON) |
 | Web version | `src/` (Next.js) | `web.blood` |
+| Desktop shell: one `ClientMsg` at a time, `artifact:` policy, https-only link check | `rust/apps/caius-app/src/main.rs` | `desktop.blood` |
 | Terminal output, control-code stripping | `print.rs` | `fault.blood`, `json.blood` |
 
 Deliberate simplifications, all forced by the toolchain's current first-party stack:
@@ -39,6 +40,11 @@ Deliberate simplifications, all forced by the toolchain's current first-party st
   program prints the answer and exits, and says so when no prompt was given.
 - **No tool execution yet.** The Rust CLI runs shell tools under a sandbox with approvals; the Blood
   port records sessions, memory, decisions and usage but does not run commands.
+- **The desktop shell has no window.** `rust/apps/caius-app` is a Tauri binary: the webview needs Node,
+  a bundler and a display. Blood 0.0.27 does ship a UI kit (`pkg/ui`, and `pkg/tui` for terminals), but
+  adding a third-party-scale dependency to this port is a separate step, so the shell here keeps the
+  three commands the window invokes — `ask`, `artifact`, `open_url` — and drops the webview. The window
+  itself is therefore **not** what is tested; see "The desktop shell" below.
 
 ---
 
@@ -60,6 +66,7 @@ blood lint                        # style and capability lint
 blood test                        # the tests in tests.blood
 blood build caius.main -o ./caius-blood   # the CLI
 blood build caius.web.main -o ./caius-web # the web console
+blood build caius.desktop.main -o ./caius-desktop  # the desktop shell
 
 CAIUS_HOME=/tmp/caius ./caius-blood provider add local \
   --kind ollama --url http://127.0.0.1:11434 --model llama3.1 --key-env OLLAMA_KEY
@@ -87,6 +94,7 @@ CAIUS_HOME=/tmp/caius ./caius-blood -p "Say hello." --chat
 | `json.blood` | JSON string builders and `std.json.Doc` readers |
 | `fault.blood` | `Fault`, terminal output, control-code stripping, file helpers |
 | `web.blood` | The web console (`caius.web.main`) |
+| `desktop.blood` | The desktop shell (`caius.desktop.main`): routes, artifact policy, link check |
 | `tests.blood` | Tests for the pure helpers |
 
 ---
@@ -95,8 +103,8 @@ CAIUS_HOME=/tmp/caius ./caius-blood -p "Say hello." --chat
 
 `.github/workflows/blood.yml` has two jobs:
 
-1. **check** — installs Blood 0.0.27 and Clang, then runs `blood check`, `blood lint` and `blood test`
-   in this folder.
+1. **check** — installs Blood 0.0.27 and Clang, runs `blood check`, `blood lint` and `blood test` in
+   this folder, then builds `caius-desktop` and drives it over loopback (see "The desktop shell").
 2. **speed** — builds `rust/target/release/caius` and `caius-blood`, then runs
    `scripts/bench/compare_blood.py`, which starts `scripts/bench/mock_model.py` once and drives both
    binaries on the same workload:
@@ -116,6 +124,31 @@ python3 scripts/bench/compare_blood.py \
   --blood blood/caius-blood \
   --runs 11 --out /tmp/blood-speed
 ```
+
+### The desktop shell
+
+`caius-desktop` answers the three things `rust/apps/caius-app/src/main.rs` actually exposes, so the CI
+job tests the port the way a window would use it:
+
+```sh
+CAIUS_HOME=/tmp/caius PORT=3199 ./caius-desktop &      # loopback listener instead of a webview
+curl -s localhost:3199/status                          # {"online":true,"daemon":false,…}
+curl -s -X POST -d '{"Artifact":{"id":"a-1"}}' localhost:3199/ask
+curl -sI localhost:3199/artifact/a-1                   # the artifact response headers
+curl -s 'localhost:3199/open?url=https://example.com'  # the link the browser may open
+```
+
+`Drive the desktop shell over loopback` in `.github/workflows/blood.yml` runs exactly that: the frame,
+`/status` with and without a daemon, `Hello`/`ProviderList`/`ListSessions`/`Artifact` through `/ask`,
+a malformed message refused with `400`, `GET /ask` refused with `405`, an artifact served with
+`Content-Security-Policy: default-src 'none'`, `X-Content-Type-Options: nosniff` and the right MIME
+type, an unknown artifact as `404`, `https` links allowed and `http:`/`file:` links refused. The same
+checks exist as unit tests on `caius.desktop.response_for`, which needs no socket.
+
+This is **not** a replacement for the window measurement. `speed.yml` builds the real `caius-app` and
+times it on a virtual screen with `scripts/bench/desktop.py` (window shown, settled memory, idle
+memory); the Blood port has no window to put in front of `xdotool`, so no desktop timing is claimed
+for it here.
 
 ### What the last run measured
 

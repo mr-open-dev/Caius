@@ -157,3 +157,154 @@ test "item helpers find, upsert and remove by id" {
     caius.upsert_item(mut grown, "id", "id-3", caius.jobj([caius.jstr_field("id", "id-3")]))
     assert grown.len() == 1u64
 }
+
+/// A stored state with one provider, one session and one artifact, for the desktop shell's tests.
+priv fn desktop_state() -> caius.State {
+    caius.State {
+        providers: [caius.provider_json("bench", "openai_compatible", "http://127.0.0.1:8765/v1", "bench-model", "BENCH_KEY")],
+        default_provider: "bench",
+        default_model: "bench-model",
+        next_id: 3u64,
+        sessions: [caius.jobj([caius.jstr_field("id", "s-1"), caius.jstr_field("title", "bench session")])],
+        memories: [caius.jobj([caius.jstr_field("id", "m-1"), caius.jstr_field("subject", "bench")])],
+        decisions: [caius.jobj([caius.jstr_field("id", "d-1")])],
+        projects: [],
+        mcps: [],
+        skills: [],
+        devices: [],
+        routines: [],
+        artifacts: [caius.jobj([
+            caius.jstr_field("id", "a-1"),
+            caius.jstr_field("kind", "html"),
+            caius.jstr_field("body", "<h1>hi</h1><script src=\"//remote.example/x.js\"></script>"),
+        ])],
+        trusts: [],
+        usage: [],
+    }
+}
+
+test "the desktop shell keeps the artifact policy of the Rust app" {
+    assert caius.desktop.artifact_mime("html") == "text/html; charset=utf-8"
+    assert caius.desktop.artifact_mime("svg") == "image/svg+xml"
+    assert caius.desktop.artifact_mime("txt") == "text/plain; charset=utf-8"
+    let policy: str = caius.desktop.artifact_policy()
+    assert policy.starts_with("default-src 'none';")
+    assert policy.contains("script-src 'unsafe-inline'")
+    assert policy.contains("form-action 'none'")
+    assert policy.contains("sandbox allow-scripts")
+    assert !policy.contains("connect-src")
+    assert !policy.contains("http:")
+}
+
+test "open_url takes only clean https links" {
+    assert caius.desktop.open_url_ok("https://example.com/a?b=1#c")
+    assert !caius.desktop.open_url_ok("https://")
+    assert !caius.desktop.open_url_ok("https://example.com a")
+    assert !caius.desktop.open_url_ok("https://example.com\tx")
+    assert !caius.desktop.open_url_ok("https://example.com\nx")
+    assert !caius.desktop.open_url_ok("http://example.com")
+    assert !caius.desktop.open_url_ok("file:///etc/passwd")
+    assert !caius.desktop.open_url_ok("javascript:alert(1)")
+    assert !caius.desktop.open_url_ok("https://ex${std.text.from_scalar(7u32)}ample.com")
+    assert !caius.desktop.open_url_ok("https://ex${std.text.from_scalar(160u32)}ample.com")
+    let (o1, o2): (str, str) = caius.desktop.request_line("GET /status HTTP/1.1\r\n")
+    assert o1 == "GET"
+    assert o2 == "/status"
+}
+
+test "a ClientMsg reads as a variant name and an id" {
+    assert caius.desktop.first_key("{ \"Hello\": {} }") == "Hello"
+    assert caius.desktop.first_key("{\"Artifact\":{\"id\":\"a-1\"}}") == "Artifact"
+    assert caius.desktop.first_key("nope") == ""
+    assert caius.desktop.string_field("{\"Artifact\":{\"id\":\"a-1\"}}", "id") == "a-1"
+    assert caius.desktop.string_field("{\"GetSession\":{\"session\":\"s-1\"}}", "session") == "s-1"
+    assert caius.desktop.string_field("{}", "id") == ""
+    assert caius.desktop.error_json("bad").contains("\"error\":\"bad\"")
+}
+
+test "the shell answers one ClientMsg at a time" {
+    let s: caius.State = caius.desktop_state()
+    let (h_ok, h_body): (bool, str) = caius.desktop.ask_json(s, "{\"Hello\":{}}")
+    assert h_ok
+    assert h_body.contains("caius-blood")
+    let (p_ok, p_body): (bool, str) = caius.desktop.ask_json(s, "{\"ProviderList\":{}}")
+    assert p_ok
+    assert p_body.contains("bench")
+    let (l_ok, l_body): (bool, str) = caius.desktop.ask_json(s, "{\"ListSessions\":{}}")
+    assert l_ok
+    assert l_body.contains("s-1")
+    let (g_ok, g_body): (bool, str) = caius.desktop.ask_json(s, "{\"GetSession\":{\"session\":\"s-1\"}}")
+    assert g_ok
+    assert g_body.contains("bench session")
+    let (a_ok, a_body): (bool, str) = caius.desktop.ask_json(s, "{\"Artifact\":{\"id\":\"a-1\"}}")
+    assert a_ok
+    assert a_body.contains("<h1>hi</h1>")
+    let (m_ok, m_body): (bool, str) = caius.desktop.ask_json(s, "{\"MemoryList\":{}}")
+    assert m_ok
+    assert m_body.contains("m-1")
+    let (x_ok, x_body): (bool, str) = caius.desktop.ask_json(s, "{\"Interrupt\":{\"session\":\"s-1\"}}")
+    assert !x_ok
+    assert x_body.contains("not one of them")
+    let (j_ok, j_body): (bool, str) = caius.desktop.ask_json(s, "not json")
+    assert !j_ok
+    assert j_body.contains("JSON object")
+}
+
+test "the shell routes each command of the Rust app" {
+    let s: caius.State = caius.desktop_state()
+    let home: str = caius.desktop.response_for(s, false, "GET", "/", "")
+    assert home.contains("HTTP/1.1 200 OK")
+    assert home.contains("<title>Caius</title>")
+    assert home.contains("fetch('/ask'")
+    let status: str = caius.desktop.response_for(s, true, "GET", "/status", "")
+    assert status.contains("\"daemon\":true")
+    assert status.contains("\"sessions\":1")
+    let quiet: str = caius.desktop.response_for(s, false, "GET", "/status", "")
+    assert quiet.contains("\"daemon\":false")
+    let wrong_method: str = caius.desktop.response_for(s, false, "GET", "/ask", "")
+    assert wrong_method.contains("405 Method Not Allowed")
+    let hello: str = caius.desktop.response_for(s, false, "POST", "/ask", "{\"Hello\":{}}")
+    assert hello.contains("200 OK")
+    assert hello.contains("caius-blood")
+    let junk: str = caius.desktop.response_for(s, false, "POST", "/ask", "not json")
+    assert junk.contains("400 Bad Request")
+    let doc: str = caius.desktop.response_for(s, false, "GET", "/artifact/a-1", "")
+    assert doc.contains("X-Content-Type-Options: nosniff")
+    assert doc.contains("Content-Security-Policy: default-src 'none'")
+    assert doc.contains("text/html; charset=utf-8")
+    assert doc.contains("<h1>hi</h1>")
+    let gone: str = caius.desktop.response_for(s, false, "GET", "/artifact/zz", "")
+    assert gone.contains("404 Not Found")
+    assert gone.contains("sandbox allow-scripts")
+    let outside: str = caius.desktop.response_for(s, false, "GET", "/etc/passwd", "")
+    assert outside.contains("404 Not Found")
+    assert !outside.contains("Content-Security-Policy")
+}
+
+test "the shell opens only https links for the browser" {
+    let s: caius.State = caius.desktop_state()
+    let good: str = caius.desktop.response_for(s, false, "GET", "/open?url=https://example.com/docs", "")
+    assert good.contains("200 OK")
+    assert good.contains("\"allowed\":true")
+    let bad: str = caius.desktop.response_for(s, false, "GET", "/open?url=http://example.com", "")
+    assert bad.contains("400 Bad Request")
+    assert bad.contains("only https pages can be opened")
+    let posted: str = caius.desktop.response_for(s, false, "POST", "/open", "{\"url\":\"file:///etc/passwd\"}")
+    assert posted.contains("400 Bad Request")
+}
+
+test "request parsing waits for the whole body" {
+    assert caius.desktop.request_complete("GET /status HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n")
+    assert !caius.desktop.request_complete("GET /status HTTP/1.1\r\nHost: 127.0.0.1")
+    assert caius.desktop.request_complete("POST /ask HTTP/1.1\r\nContent-Length: 3\r\n\r\n{}")
+    assert !caius.desktop.request_complete("POST /ask HTTP/1.1\r\nContent-Length: 30\r\n\r\n{}")
+    assert caius.desktop.content_length("POST /ask HTTP/1.1\r\nContent-Length: 42\r\n\r\n") == 42u64
+    assert caius.desktop.content_length("GET / HTTP/1.1\r\n\r\n") == 0u64
+    assert caius.desktop.request_body("POST /ask HTTP/1.1\r\n\r\n{\"Hello\":{}}") == "{\"Hello\":{}}"
+    assert caius.desktop.request_body("garbage") == ""
+    let (m, p): (str, str) = caius.desktop.request_line("POST /ask HTTP/1.1\r\nHost: x\r\n\r\n")
+    assert m == "POST"
+    assert p == "/ask"
+    let (m0, p0): (str, str) = caius.desktop.request_line("")
+    assert p0 == "/"
+}

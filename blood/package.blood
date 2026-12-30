@@ -1,7 +1,9 @@
-/// Blood port of Caius: local-first chat and code assistant CLI, daemon and web console.
+/// Blood port of Caius: local-first chat and code assistant CLI, daemon, web console and desktop shell.
 ///
 /// `blood build caius.main -o ./caius-blood` builds the CLI; `blood build caius.web.main -o ./caius-web`
-/// builds the small web console. `caps` is omitted so the local binaries may provide `std.sys.Host`.
+/// builds the small web console; `blood build caius.desktop.main -o ./caius-desktop` builds the desktop
+/// shell, which is `rust/apps/caius-app` without the window. `caps` is omitted so the local binaries may
+/// provide `std.sys.Host`.
 Package {
     name: "caius_blood"
     entry: "caius.main"

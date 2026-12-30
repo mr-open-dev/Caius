@@ -1,0 +1,340 @@
+/// Desktop shell (`blood build caius.desktop.main -o caius-desktop`), mirroring `rust/apps/caius-app`.
+///
+/// The Rust desktop app is a window around three commands (`apps/caius-app/src/main.rs`): `ask`
+/// forwards exactly one typed `ClientMsg`, `open_url` hands the browser an https link and nothing
+/// else, and the `artifact:` scheme answers local documents with a policy that leaves them no network
+/// and no origin. It stores nothing itself, so closing the window never stops a task (ARC-02), and it
+/// notices the daemon rather than owning it (ARC-07).
+///
+/// Blood has no windowing toolkit, so this port keeps the three commands and drops the window: they
+/// become routes on a loopback listener. `response_for` answers them without sockets, which is what
+/// the tests drive; `main` is the socket loop the web console already proves. The link check and the
+/// artifact policy carry the security weight, so they are ported clause by clause.
+namespace caius.desktop
+
+/// The policy the Rust app puts on every artifact: no network, no forms, inline scripts only,
+/// sandboxed. Byte for byte the string in `apps/caius-app/src/main.rs`.
+pub fn artifact_policy() -> str {
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; sandbox allow-scripts"
+}
+
+/// The Rust app's `match kind` over an artifact body, with the same fallback.
+pub fn artifact_mime(kind: str) -> str {
+    if kind == "html" {
+        "text/html; charset=utf-8"
+    } else if kind == "svg" {
+        "image/svg+xml"
+    } else {
+        "text/plain; charset=utf-8"
+    }
+}
+
+/// Whether the shell may hand `url` to the browser. The Rust app rejects anything that is not
+/// `https://` and anything containing a control or whitespace character, so a link can smuggle
+/// neither a second argument nor an escape sequence into the opener. The bytes C2 A0 are the UTF-8
+/// form of U+00A0, which Rust counts as whitespace, so that pair is rejected too.
+pub fn open_url_ok(url: str) -> bool {
+    if !url.starts_with("https://") { return false }
+    if url.len() <= 8u64 { return false }
+    let prev: u8 = 0u8
+    for i in 0..url.len() {
+        let c: u8 = url.byte(i)
+        if c <= 32u8 || c == 127u8 { return false }
+        if c == 160u8 && prev == 194u8 { return false }
+        prev = c
+    }
+    true
+}
+
+/// The variant name of an externally tagged `ClientMsg`, i.e. the key of the top-level object.
+pub fn first_key(msg: str) -> str {
+    let open: u64 = caius.find_or(msg, "{", msg.len())
+    if open >= msg.len() { return "" }
+    let inside: str = msg[open + 1u64..msg.len()]
+    let quote: u64 = caius.find_or(inside, "\"", inside.len())
+    if quote >= inside.len() { return "" }
+    let rest: str = inside[quote + 1u64..inside.len()]
+    let close: u64 = caius.find_or(rest, "\"", rest.len())
+    if close >= rest.len() { return "" }
+    rest[0..close].clone()
+}
+
+/// The string value of `key` anywhere in `msg`, or empty. Enough for the ids an `ask` carries; the
+/// daemon re-parses the whole message anyway, so a wrong read can only cost a round trip.
+pub fn string_field(msg: str, key: str) -> str {
+    let needle: str = "\"$key\""
+    let at: u64 = caius.find_or(msg, needle, msg.len())
+    if at >= msg.len() { return "" }
+    let rest: str = msg[at + needle.len()..msg.len()]
+    let colon: u64 = caius.find_or(rest, ":", rest.len())
+    if colon >= rest.len() { return "" }
+    let after: str = rest[colon + 1u64..rest.len()]
+    let quote: u64 = caius.find_or(after, "\"", after.len())
+    if quote >= after.len() { return "" }
+    let inner: str = after[quote + 1u64..after.len()]
+    let end: u64 = caius.find_or(inner, "\"", inner.len())
+    if end >= inner.len() { return "" }
+    inner[0..end].clone()
+}
+
+/// An error in the shape the interface already knows how to show.
+pub fn error_json(msg: str) -> str {
+    caius.jobj([caius.jstr_field("error", msg)])
+}
+
+/// The window's replacement: a frame that shows the link state and posts one `ClientMsg` to `/ask`.
+/// Its own meta policy keeps the shell's page as locked down as the documents it renders.
+pub fn shell_page() -> str {
+    let head: str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+    let csp: str = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:\">"
+    let copy: str = "<title>Caius</title></head><body><h1>Caius</h1><p id=\"link\">connecting…</p>"
+    let form: str = "<p><input id=\"msg\" size=\"56\" placeholder=\"{&quot;Hello&quot;:{}}\"><button id=\"go\">ask</button></p>"
+    let out: str = "<pre id=\"out\"></pre><script>async function ask(){const m=document.getElementById('msg').value;"
+    let post: str = "const r=await fetch('/ask',{method:'POST',body:m});const t=await r.text();"
+    let show: str = "document.getElementById('out').textContent=t}</script></body></html>"
+    "$head$csp$copy$form$out$post$show"
+}
+
+/// One `ClientMsg`, answered. The Rust app's `ask` hands it to the daemon instead, but the Blood
+/// daemon is still a control-socket stub, so the shell answers from local state and says so.
+/// The first element of the result says whether the message was understood.
+pub fn ask_json(s: caius.State, msg: str) -> (bool, str) {
+    let name: str = caius.desktop.first_key(msg)
+    if name.is_empty() {
+        return (false, caius.desktop.error_json("send one ClientMsg as a JSON object"))
+    }
+    if name == "Hello" {
+        return (true, caius.jobj([
+            caius.jstr_field("server", "caius-blood"),
+            caius.jstr_field("version", "0.1.0"),
+        ]))
+    }
+    if name == "ProviderList" {
+        return (true, caius.jobj([caius.jfield("providers", caius.jlist(s.providers))]))
+    }
+    if name == "ListSessions" {
+        return (true, caius.jobj([caius.jfield("sessions", caius.jlist(s.sessions))]))
+    }
+    if name == "Artifacts" || name == "ArtifactList" {
+        return (true, caius.jobj([caius.jfield("artifacts", caius.jlist(s.artifacts))]))
+    }
+    if name == "MemoryList" {
+        return (true, caius.jobj([caius.jfield("memories", caius.jlist(s.memories))]))
+    }
+    if name == "ProjectList" {
+        return (true, caius.jobj([caius.jfield("projects", caius.jlist(s.projects))]))
+    }
+    if name == "DecisionList" {
+        return (true, caius.jobj([caius.jfield("decisions", caius.jlist(s.decisions))]))
+    }
+    if name == "GetSession" {
+        let id: str = caius.desktop.string_field(msg, "session")
+        let found: Option<str> = caius.find_item(s.sessions, "id", id)
+        return match found {
+            .Some(item) => (true, item.clone()),
+            .None => (false, caius.desktop.error_json("no session '$id'")),
+        }
+    }
+    if name == "Artifact" {
+        let id: str = caius.desktop.string_field(msg, "id")
+        let found: Option<str> = caius.find_item(s.artifacts, "id", id)
+        return match found {
+            .Some(item) => (true, caius.jobj([
+                caius.jstr_field("kind", caius.doc_field_of(item, "kind")),
+                caius.jstr_field("body", caius.doc_field_of(item, "body")),
+            ])),
+            .None => (false, caius.desktop.error_json("no artifact '$id'")),
+        }
+    }
+    (false, caius.desktop.error_json("this shell answers Hello, ProviderList, ListSessions, GetSession, Artifact, ArtifactList, MemoryList, ProjectList and DecisionList; '$name' is not one of them"))
+}
+
+/// `/status`: the online-or-offline notice the Rust app's `link` task emits into the window.
+pub fn status_json(daemon_online: bool, s: caius.State) -> str {
+    caius.jobj([
+        caius.jbool_field("online", true),
+        caius.jbool_field("daemon", daemon_online),
+        caius.jstr_field("version", "0.1.0"),
+        caius.jfield("providers", "${s.providers.len()}"),
+        caius.jfield("sessions", "${s.sessions.len()}"),
+    ])
+}
+
+/// Plain responses, like the shell's own page.
+pub fn reply(status: str, ctype: str, body: str) -> str {
+    "HTTP/1.1 $status\r\nContent-Type: $ctype\r\nContent-Length: ${body.len()}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n$body"
+}
+
+/// Artifact responses: the same body, plus `nosniff` and the sandboxing policy.
+pub fn reply_with_policy(status: str, ctype: str, body: str) -> str {
+    let policy: str = caius.desktop.artifact_policy()
+    "HTTP/1.1 $status\r\nContent-Type: $ctype\r\nContent-Length: ${body.len()}\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: $policy\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n$body"
+}
+
+/// The shell's whole route table, without sockets, so the tests can drive every branch.
+pub fn response_for(s: caius.State, daemon_online: bool, method: str, path: str, body: str) -> str {
+    if path == "/" || path == "/index.html" {
+        return caius.desktop.reply("200 OK", "text/html; charset=utf-8", caius.desktop.shell_page())
+    }
+    if path == "/status" {
+        return caius.desktop.reply("200 OK", "application/json", caius.desktop.status_json(daemon_online, s))
+    }
+    if path == "/ask" {
+        if method != "POST" {
+            return caius.desktop.reply("405 Method Not Allowed", "application/json", caius.desktop.error_json("ask takes POST"))
+        }
+        let (ok, payload): (bool, str) = caius.desktop.ask_json(s, body.trim())
+        return if ok {
+            caius.desktop.reply("200 OK", "application/json", payload)
+        } else {
+            caius.desktop.reply("400 Bad Request", "application/json", payload)
+        }
+    }
+    if path.starts_with("/open") {
+        let mark: u64 = caius.find_or(path, "?url=", path.len())
+        let url: str = if mark < path.len() { path[mark + 5u64..path.len()] } else { caius.desktop.string_field(body, "url") }
+        if caius.desktop.open_url_ok(url) {
+            return caius.desktop.reply("200 OK", "application/json", caius.jobj([
+                caius.jbool_field("allowed", true),
+                caius.jstr_field("url", url),
+            ]))
+        }
+        return caius.desktop.reply("400 Bad Request", "application/json", caius.desktop.error_json("only https pages can be opened"))
+    }
+    if path.starts_with("/artifact/") {
+        let cut: u64 = 10u64
+        let id: str = path[cut..path.len()]
+        let found: Option<str> = caius.find_item(s.artifacts, "id", id)
+        return match found {
+            .Some(item) => caius.desktop.reply_with_policy(
+                "200 OK",
+                caius.desktop.artifact_mime(caius.doc_field_of(item, "kind")),
+                caius.doc_field_of(item, "body"),
+            ),
+            .None => caius.desktop.reply_with_policy(
+                "404 Not Found",
+                "text/plain; charset=utf-8",
+                "no artifact '$id'",
+            ),
+        }
+    }
+    caius.desktop.reply("404 Not Found", "application/json", caius.desktop.error_json("not found"))
+}
+
+/// Reads one whole request: the header block has arrived and the declared body has too.
+pub fn request_complete(text: str) -> bool {
+    let at: u64 = caius.find_or(text, "\r\n\r\n", text.len())
+    if at >= text.len() { return false }
+    let head: str = text[0..at]
+    let have: u64 = text.len() - (at + 4u64)
+    have >= caius.desktop.content_length(head)
+}
+
+pub fn content_length(head: str) -> u64 {
+    let at: u64 = caius.find_or(head, "Content-Length: ", head.len())
+    if at >= head.len() { return 0u64 }
+    let rest: str = head[at + 16u64..head.len()]
+    let end: u64 = caius.find_or(rest, "\r\n", rest.len())
+    let digits: str = if end >= rest.len() { rest } else { rest[0..end] }
+    std.text.parse_u64(digits.trim()) ?? 0u64
+}
+
+pub fn request_body(text: str) -> str {
+    let at: u64 = caius.find_or(text, "\r\n\r\n", text.len())
+    if at >= text.len() { return "" }
+    text[at + 4u64..text.len()].clone()
+}
+
+/// The method and target of the request line, defaulting to a safe `GET /`.
+pub fn request_line(text: str) -> (str, str) {
+    let end: u64 = caius.find_or(text, "\r\n", text.len())
+    let first: str = if end >= text.len() { text } else { text[0..end] }
+    let parts: Vec<str> = first.split(" ")
+    let method: str = if parts.len() > 0u64 { parts[0].clone() } else { "GET" }
+    let path: str = if parts.len() > 1u64 { parts[1].clone() } else { "/" }
+    (method, path)
+}
+
+/// Whether `caiusd` is up, read the same way `caius stop` reads it: the endpoint file only exists
+/// while a daemon holds it, and the app treats a missing daemon as offline rather than starting one.
+pub fn daemon_online() -> bool needs { std.sys.Env, std.sys.Fs } {
+    try {
+        caius.daemon_port()? > 0u64
+    } catch {
+        _ => false,
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let a: caius.Args = caius.parse_args(std.os.args())
+        if a.cmd == "serve" {
+            caius.emit("The desktop shell shares the daemon with the CLI: run `caius serve`.\n")
+            return 0u8
+        }
+        let bind: u64 = match std.sys.Env.var("PORT") {
+            .Some(p) => try {
+                let n: u64 = std.text.parse_u64(p)?
+                if n > 0u64 && n < 65536u64 { n } else { 3001u64 }
+            } catch {
+                std.Malformed { .. } => 3001u64,
+                std.Overflow { .. } => 3001u64,
+            },
+            .None => 3001u64,
+        }
+        let opts: std.sys.ListenOptions = std.sys.ListenOptions {
+            reuse_addr: true,
+            reuse_port: false,
+            backlog: 128,
+            v6_only: .None,
+        }
+        let listener: std.os.Fd = try {
+            std.sys.Net.listen(std.sys.SocketAddr.localhost(bind.to_u16()), opts)?
+        } catch {
+            std.sys.IoError { .. } => return 1u8,
+        }
+        let up: bool = caius.desktop.daemon_online()
+        let link: str = if up { "online" } else { "offline" }
+        caius.emit("Caius desktop shell on http://127.0.0.1:${bind}/ (daemon $link)\n")
+        loop {
+            let fd: std.os.Fd = try {
+                std.sys.Net.accept(listener)?
+            } catch {
+                std.sys.IoError { .. } => break,
+            }
+            let buf: std.bytes.Bytes = std.bytes.Bytes.new()
+            let tries: u64 = 0u64
+            loop {
+                let done: bool = try {
+                    let _n: u64 = std.sys.Net.recv_upto(fd, mut buf, 8192u64)?
+                    let seen: str = std.text.from_utf8_lossy(buf.view_of())
+                    caius.desktop.request_complete(seen)
+                } catch {
+                    std.sys.IoError { .. } => true,
+                }
+                tries = tries + 1u64
+                if done || tries >= 4u64 { break }
+            }
+            let req: str = std.text.from_utf8_lossy(buf.view_of())
+            let (method, target): (str, str) = caius.desktop.request_line(req)
+            let body: str = caius.desktop.request_body(req)
+            // Like the Rust app, the shell holds nothing of its own: each message reads the state
+            // the CLI and the daemon keep, so a window and a terminal never disagree.
+            let fresh: caius.State = try {
+                caius.load_state()?
+            } catch {
+                _ => caius.empty_state(),
+            }
+            let answer: str = caius.desktop.response_for(fresh, up, method, target, body)
+            let _sent: bool = try {
+                std.sys.Net.send(fd, caius.bytes_of(answer))?
+                true
+            } catch {
+                std.sys.IoError { .. } => false,
+            }
+            std.sys.Net.close_quiet(move fd)
+        }
+        std.sys.Net.close_quiet(move listener)
+        0u8
+    }
+}

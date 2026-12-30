@@ -118,6 +118,114 @@ jobs:
           level: notice
           conclusion: success
 
+      # blood/desktop.blood mirrors rust/apps/caius-app: one ClientMsg at a time, the artifact
+      # policy, and an https-only link check. Build it, then drive it over loopback like the window
+      # would, since Blood has no webview to open.
+      - name: Build the desktop shell
+        working-directory: blood
+        run: |
+          set +e
+          blood build caius.desktop.main -o "$RUNNER_TEMP/blood-check/caius-desktop" > "$RUNNER_TEMP/blood-check/desktop-build.txt" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/blood-check/desktop-build.txt"
+          exit $status
+
+      - name: Report the desktop build diagnostics
+        if: failure()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-check/desktop-build.txt
+          label: blood desktop build
+
+      - name: Drive the desktop shell over loopback
+        run: |
+          {
+            bin="$RUNNER_TEMP/blood-check/caius-desktop"
+            if [ -d "$bin" ]; then bin="$(find "$bin" -type f -perm -u+x | head -n 1)"; fi
+            if [ ! -x "$bin" ]; then
+              echo "::error::the desktop build produced no executable"
+              ls -lR "$RUNNER_TEMP/blood-check" || true
+              exit 1
+            fi
+            "$bin" serve
+            home="$RUNNER_TEMP/blood-check/home"
+            mkdir -p "$home/data"
+            printf '%s\n' '{"providers":[{"name":"bench","kind":"openai_compatible","url":"http://127.0.0.1:8765/v1","model":"m","key_env":"K"}],"default_provider":"bench","default_model":"m","next_id":3,"sessions":[{"id":"s-1","title":"bench session"}],"memories":[],"decisions":[],"projects":[],"mcps":[],"skills":[],"devices":[],"routines":[],"artifacts":[{"id":"a-1","kind":"html","body":"<h1>hi</h1><script src=\"//remote.example/x.js\"></script>"}],"trusts":[],"usage":[]}' > "$home/data/caius-state.json"
+            CAIUS_HOME="$home" PORT=3199 "$bin" > "$RUNNER_TEMP/blood-check/desktop.log" 2>&1 &
+            pid=$!
+            fail=0
+            for _ in $(seq 1 60); do
+              if curl -fsS -o /dev/null http://127.0.0.1:3199/status; then break; fi
+              if ! kill -0 $pid 2>/dev/null; then echo "::error::the shell exited before it answered"; break; fi
+              sleep 0.25
+            done
+            pass() { echo "ok    $1"; }
+            miss() { echo "FAIL  $1: $2"; fail=1; }
+            check_body() {
+              body="$(curl -s -w ' http:%{http_code}' "$2" 2>&1)" || { miss "$1" "$body"; return; }
+              case "$body" in
+                *"$3"*) pass "$1" ;;
+                *) miss "$1" "$body" ;;
+              esac
+            }
+            check_post() {
+              body="$(curl -s -X POST -d "$3" "$2" 2>&1)" || { miss "$1" "$body"; return; }
+              case "$body" in
+                *"$4"*) pass "$1" ;;
+                *) miss "$1" "$body" ;;
+              esac
+            }
+            check_code() {
+              code="$(curl -s -o /dev/null -w '%{http_code}' "$2")"
+              if [ "$code" = "$3" ]; then pass "$1"; else miss "$1" "got $code want $3"; fi
+            }
+            check_header() {
+              headers="$(curl -s -D - -o /dev/null "$2" | tr 'A-Z' 'a-z')"
+              case "$headers" in
+                *"$3"*) pass "$1" ;;
+                *) miss "$1" "$headers" ;;
+              esac
+            }
+            check_body   "window frame"          http://127.0.0.1:3199/ '<title>Caius</title>'
+            check_body   "status online"         http://127.0.0.1:3199/status '"online":true'
+            check_body   "daemon seen offline"   http://127.0.0.1:3199/status '"daemon":false'
+            check_post   "ask Hello"             http://127.0.0.1:3199/ask '{"Hello":{}}' caius-blood
+            check_post   "ask ProviderList"      http://127.0.0.1:3199/ask '{"ProviderList":{}}' bench
+            check_post   "ask ListSessions"      http://127.0.0.1:3199/ask '{"ListSessions":{}}' s-1
+            check_post   "ask Artifact"          http://127.0.0.1:3199/ask '{"Artifact":{"id":"a-1"}}' '<h1>hi</h1>'
+            check_post   "ask unhandled variant" http://127.0.0.1:3199/ask '{"Interrupt":{"session":"s-1"}}' 'not one of them'
+            check_code   "ask junk refused"      http://127.0.0.1:3199/ask 400
+            check_code   "ask needs POST"        http://127.0.0.1:3199/ask 405
+            check_body   "artifact served"       http://127.0.0.1:3199/artifact/a-1 '<h1>hi</h1>'
+            check_header "artifact no network"   http://127.0.0.1:3199/artifact/a-1 "content-security-policy: default-src 'none'"
+            check_header "artifact nosniff"      http://127.0.0.1:3199/artifact/a-1 'x-content-type-options: nosniff'
+            check_header "artifact html mime"    http://127.0.0.1:3199/artifact/a-1 'content-type: text/html'
+            check_code   "unknown artifact 404"  http://127.0.0.1:3199/artifact/nope 404
+            check_body   "https link allowed"    'http://127.0.0.1:3199/open?url=https://example.com/docs' '"allowed":true'
+            check_code   "plain http refused"    'http://127.0.0.1:3199/open?url=http://example.com' 400
+            check_code   "file url refused"      'http://127.0.0.1:3199/open?url=file:///etc/passwd' 400
+            check_code   "unknown route 404"     http://127.0.0.1:3199/proxy 404
+            kill $pid 2>/dev/null
+            wait $pid 2>/dev/null
+            echo "--- shell output"
+            cat "$RUNNER_TEMP/blood-check/desktop.log"
+            echo "--- checks complete (fail=$fail)"
+            exit $fail
+          } > "$RUNNER_TEMP/blood-check/desktop-smoke.txt" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/blood-check/desktop-smoke.txt"
+          exit $status
+
+      - name: Publish the desktop smoke run
+        if: always()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-check/desktop-smoke.txt
+          label: blood desktop smoke
+          level: notice
+          conclusion: success
+
   speed:
     name: Measure Blood against the original Caius
     needs: [check]

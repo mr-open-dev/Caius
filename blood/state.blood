@@ -95,6 +95,27 @@ pub fn state_encode(s: caius.State) -> str {
     ])
 }
 
+/// A state with nothing in it, for callers that must carry on when the file is missing or malformed.
+pub fn empty_state() -> caius.State {
+    caius.State {
+        providers: [],
+        default_provider: "",
+        default_model: "",
+        next_id: 1u64,
+        sessions: [],
+        memories: [],
+        decisions: [],
+        projects: [],
+        mcps: [],
+        skills: [],
+        devices: [],
+        routines: [],
+        artifacts: [],
+        trusts: [],
+        usage: [],
+    }
+}
+
 pub fn load_state() -> caius.State needs { std.sys.Env, std.sys.Fs } fails { caius.Fault } {
     let path: str = caius.state_path()
     let text: str = try {

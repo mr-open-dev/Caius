@@ -107,7 +107,7 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "caius-composio"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "caius-protocol",
@@ -142,7 +142,7 @@ dependencies = [
 
 [[package]]
 name = "caius-protocol"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "caius-types",
  "serde",
@@ -151,7 +151,7 @@ dependencies = [
 
 [[package]]
 name = "caius-types"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "jiff",
  "regex",
@@ -162,7 +162,7 @@ dependencies = [
 
 [[package]]
 name = "caius-wire"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "caius-types",
  "serde",

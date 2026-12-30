@@ -344,32 +344,37 @@ fn stream_error(v: &Value) -> ProviderError {
 const CUT: &str = "the connection closed before the reply was complete";
 
 /// Some gateways prefix their event stream with a UTF-8 byte order mark, and `eventsource-stream`
-/// panics on one (RUSTSEC-2026-0733, no fixed release at the time of writing). Drop the mark here,
-/// before the parser sees a byte of it. Only the head is examined: a mark inside the stream is data,
-/// and bytes are held back only while they could still turn out to be the start of one.
+/// panics on one (RUSTSEC-2026-0733, and no release with the fix at the time of writing). Drop the mark
+/// here, before the parser sees a byte of it. Only the head is examined: a mark further along is data.
+/// Bytes are held back only while they could still turn out to be the start of one, so a mark split
+/// across two frames is caught too, and a stream that never gets past a partial mark loses nothing.
 fn without_bom<B: AsRef<[u8]>>(
     s: impl Stream<Item = reqwest::Result<B>> + Send,
 ) -> impl Stream<Item = reqwest::Result<Vec<u8>>> + Send {
     const BOM: [u8; 3] = [0xEF, 0xBB, 0xBF];
-    s.scan((false, Vec::new()), |(seen, held), item| {
-        let out = match item {
-            Err(e) => Some(Err(e)),
-            Ok(b) => {
-                held.extend_from_slice(b.as_ref());
-                if *seen {
-                    Some(Ok(std::mem::take(held)))
-                } else if held.len() < BOM.len() && BOM.starts_with(&held[..]) {
-                    None
-                } else {
-                    if held.starts_with(&BOM) {
-                        held.drain(..BOM.len());
-                    }
-                    *seen = true;
-                    Some(Ok(std::mem::take(held)))
+    futures::stream::unfold((Box::pin(s), false, Vec::new()), |(mut s, seen, mut held)| async move {
+        loop {
+            let chunk = match s.next().await {
+                Some(Ok(b)) => b,
+                Some(Err(e)) => return Some((Err(e), (s, seen, held))),
+                None if held.is_empty() => return None,
+                None => {
+                    // The stream stopped while a partial mark was still held: hand it over as data.
+                    let out = std::mem::take(&mut held);
+                    return Some((Ok(out), (s, seen, held)));
+                }
+            };
+            held.extend_from_slice(chunk.as_ref());
+            if !seen {
+                if held.len() < BOM.len() && BOM.starts_with(&held[..]) {
+                    continue; // still possible: wait for the rest
+                }
+                if held.starts_with(&BOM) {
+                    held.drain(..BOM.len());
                 }
             }
-        };
-        std::future::Ready(out)
+            return Some((Ok(std::mem::take(&mut held)), (s, true, held)));
+        }
     })
 }
 
@@ -633,7 +638,7 @@ mod tests {
             futures::stream::iter(items)
         }
         async fn join(chunks: Vec<Vec<u8>>) -> Vec<u8> {
-            let mut s = without_bom(stream(chunks));
+            let mut s = Box::pin(without_bom(stream(chunks)));
             let mut out = vec![];
             while let Some(item) = s.next().await {
                 out.extend_from_slice(&item.unwrap());

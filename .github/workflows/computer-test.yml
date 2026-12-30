@@ -53,6 +53,8 @@ jobs:
         run: |
           # Test computer only: this runner is thrown away and holds no secrets.
           printf '\n[permissions]\nlevel = "full"\n' >> "$CAIUS_HOME/config/config.toml"
+          # The checks fetch example.com without someone to answer a prompt, so web_fetch is allowed here.
+          printf '\n[[permissions.rules]]\neffect = "allow"\ntool = "web_fetch"\n' >> "$CAIUS_HOME/config/config.toml"
       - name: Run the checks
         run: |
           echo "$GITHUB_WORKSPACE/rust/target/release" >> "$GITHUB_PATH"

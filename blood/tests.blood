@@ -14,8 +14,8 @@ priv fn doc_of(text: str) -> std.json.Doc {
     caius.parse_json(text) ?? std.json.Doc.new()
 }
 
-priv fn field_of(item: str, key: str, raw_value: str) -> std.json.Doc {
-    caius.doc_of(caius.set_field(item, key, raw_value) ?? "{}")
+priv fn field_of(item: str, key: str, raw_value: str) -> std.json.Doc fails { caius.Fault } {
+    caius.parse_json(caius.set_field(item, key, raw_value)?)
 }
 
 test "jstr escapes quotes, backslashes and control characters" {
@@ -138,9 +138,9 @@ test "state JSON round-trips through Doc readers" {
 
 test "set_field replaces and appends JSON fields" {
     let item: str = caius.jobj([caius.jstr_field("id", "1"), caius.jbool_field("enabled", false)])
-    let toggled: std.json.Doc = caius.field_of(item, "enabled", "true")
+    let toggled: std.json.Doc = caius.field_of(item, "enabled", "true")?
     assert caius.doc_bool(toggled.root(), "enabled")
-    let named: std.json.Doc = caius.field_of(caius.set_bool_field(item, "enabled", true) ?? "{}", "name", caius.jstr("bench"))
+    let named: std.json.Doc = caius.field_of(caius.set_bool_field(item, "enabled", true)?, "name", caius.jstr("bench"))?
     assert caius.doc_str(named.root(), "name") == "bench"
     assert caius.doc_bool(named.root(), "enabled")
     assert caius.doc_str(named.root(), "id") == "1"

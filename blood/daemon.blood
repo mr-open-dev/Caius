@@ -1,11 +1,11 @@
 /// Local daemon (`caius serve` / `caius stop`) over a loopback TCP control socket.
 namespace caius
 
-pub fn endpoint_doc() -> std.json.Doc needs { std.sys.Fs } fails { caius.Fault } {
+pub fn endpoint_doc() -> std.json.Doc needs { std.sys.Env, std.sys.Fs } fails { caius.Fault } {
     caius.parse_json(caius.read_file(caius.endpoint_path())?)?
 }
 
-pub fn daemon_port() -> u64 fails { caius.Fault } {
+pub fn daemon_port() -> u64 needs { std.sys.Fs } fails { caius.Fault } {
     let doc: std.json.Doc = caius.endpoint_doc()?
     caius.doc_u64(doc.root(), "port")
 }

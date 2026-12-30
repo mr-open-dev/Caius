@@ -100,8 +100,7 @@ pub fn load_state() -> caius.State needs { std.sys.Env, std.sys.Fs } fails { cai
     let text: str = try {
         caius.read_file(path)?
     } catch {
-        caius.Fault.Io { .. } => caius.empty_state_json(),
-        caius.Fault.BadJson { .. } => caius.empty_state_json(),
+        _ => caius.empty_state_json(),
     }
     let doc: std.json.Doc = caius.parse_json(text)?
     let root: std.json.DocNode = doc.root()
@@ -141,7 +140,7 @@ pub fn doc_field_of(item: str, key: str) -> str {
     let doc: std.json.Doc = try {
         caius.parse_json(item)?
     } catch {
-        caius.Fault.BadJson { .. } => return "",
+        _ => return "",
     }
     caius.doc_str(doc.root(), key)
 }
@@ -180,12 +179,11 @@ pub fn log_line(line: str) needs { std.sys.Env, std.sys.Fs } {
     let prefix: str = try {
         caius.read_file(path)?
     } catch {
-        caius.Fault.Io { .. } => "",
-        caius.Fault.BadJson { .. } => "",
+        _ => "",
     }
     try {
         caius.write_file(path, "$prefix$line\n")?
     } catch {
-        caius.Fault.Io { .. } => {},
+        _ => {},
     }
 }

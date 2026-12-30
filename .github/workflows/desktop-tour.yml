@@ -15,7 +15,7 @@ jobs:
   tour:
     name: Record the Linux desktop app
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
 
@@ -45,6 +45,11 @@ jobs:
           cargo build --release --locked -p caius-app > "$RUNNER_TEMP/app.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Desktop build failed" "$RUNNER_TEMP/app.log" 60; exit 1; }
           tail -n 3 "$RUNNER_TEMP/app.log"
 
+      - name: Start the local model for the desktop app
+        run: |
+          echo "CAIUS_HOME=$RUNNER_TEMP/caius" >> "$GITHUB_ENV"
+          bash scripts/computer/setup_model.sh "$RUNNER_TEMP/caius"
+
       - name: Start the virtual screen and start recording
         run: |
           mkdir -p "$RUNNER_TEMP/tour"
@@ -58,7 +63,7 @@ jobs:
       - name: Start the desktop app and take the first screenshots
         run: |
           T="$RUNNER_TEMP/tour"
-          DISPLAY=:99 setsid rust/target/release/caius-app > "$T/app.log" 2>&1 < /dev/null &
+          DISPLAY=:99 CAIUS_HOME="$CAIUS_HOME" setsid rust/target/release/caius-app > "$T/app.log" 2>&1 < /dev/null &
           for _ in $(seq 1 90); do
             if DISPLAY=:99 xdotool search --name '^Caius$' >/dev/null 2>&1; then break; fi
             sleep 1
@@ -74,6 +79,13 @@ jobs:
           DISPLAY=:99 xdotool mousemove --window "$WIN" 70 216 click 1 || true
           sleep 8
           DISPLAY=:99 import -window root "$T/03-plugins.png"
+          # Ask the local model something in the chat, then wait for the answer.
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 517 click 1 || true
+          sleep 2
+          DISPLAY=:99 xdotool type --delay 60 "Reply with the word pong and nothing else." || true
+          DISPLAY=:99 xdotool key Return || true
+          sleep 90
+          DISPLAY=:99 import -window root "$T/04-reply.png"
 
       - name: Stop the recording and the app
         if: always()

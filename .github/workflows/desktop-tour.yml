@@ -106,11 +106,9 @@ jobs:
           DISPLAY=:99 xdotool key Return || true
           sleep 90
           DISPLAY=:99 import -window root "$T/04-reply.png"
-          # Use the installed skill with /tour-skill in a new chat (an empty chat keeps the box at about 700, 517).
-          DISPLAY=:99 xdotool mousemove --window "$WIN" 120 74 click 1 || true
-          sleep 4
-          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 517 click 1 || true
-          sleep 1
+          # Use the installed skill with /tour-skill in the same chat (the box is at the bottom once there are messages).
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 835 click 1 || true
+          sleep 2
           DISPLAY=:99 xdotool type --delay 60 "/tour-skill what is the tour word?" || true
           DISPLAY=:99 xdotool key Return || true
           sleep 90
@@ -125,6 +123,10 @@ jobs:
           DISPLAY=:99 xdotool mousemove --window "$WIN" 473 767 click 1 || true
           sleep 90
           DISPLAY=:99 import -window root "$T/06-command.png"
+          # Open Settings to check the dropdowns on screen.
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 72 265 click 1 || true
+          sleep 6
+          DISPLAY=:99 import -window root "$T/07-settings.png"
           sleep 3
 
       - name: Stop the recording and the app

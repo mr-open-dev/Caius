@@ -78,7 +78,7 @@ ok = (WORK / "cmd.txt").exists() and "command-ok" in (WORK / "cmd.txt").read_tex
 check("run a command", ok, out)
 
 # 5. Web
-code, out = ask("Fetch https://example.com and reply with its page title only.")
+code, out = ask("Use the web fetch tool on https://example.com. Then reply with the heading text of that page only.")
 check("fetch a web page", code == 0 and "example domain" in out.lower(), out)
 
 # 6. Memory, sessions, MCP, usage, export

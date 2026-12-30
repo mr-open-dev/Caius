@@ -18,10 +18,12 @@ jobs:
         with:
           ref: ${{ github.ref_name }}
       - run: rustup toolchain install stable --profile minimal -c rustfmt
-      # Security upgrades: RUSTSEC-2026-0736 (html2text, fixed in 0.17.5) and RUSTSEC-2026-0724 (zbus, 5.19.1).
+      # Security upgrades: RUSTSEC-2026-0736 (html2text, fixed in 0.17.5) and RUSTSEC-2026-0740 and 0741 (zbus 5.19.2, zvariant 5.15.2).
       - run: cargo update -p html2text --precise 0.17.5
         working-directory: rust
-      - run: cargo update -p zbus --precise 5.19.1
+      - run: cargo update -p zbus --precise 5.19.2
+        working-directory: rust
+      - run: cargo update -p zvariant --precise 5.15.2
         working-directory: rust
       - run: cargo fmt --all
         working-directory: rust

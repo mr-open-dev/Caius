@@ -157,7 +157,7 @@ pub fn find_item(items: Vec<str>, key: str, value: str) -> Option<str> {
 pub fn upsert_item(mut items: Vec<str>, key: str, value: str, item: str) {
     for i in 0..items.len() {
         if caius.doc_field_of(items[i], key) == value {
-            items[i] = item
+            items[i] = item.clone()
             return
         }
     }

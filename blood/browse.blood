@@ -222,7 +222,7 @@ priv fn v6_side(text: str) -> Vec<u64> {
             out.push(four.1 * 256u64 + four.2)
             out.push(four.3 * 256u64 + four.4)
         } else {
-            let one: (bool, u64) = caius.browse.num_of("0x$parts[i]")
+            let one: (bool, u64) = caius.browse.num_of("0x${parts[i]}")
             if !one.0 || one.1 > 65535u64 { return [] }
             out.push(one.1)
         }
@@ -537,7 +537,7 @@ pub fn clip(text: str, max: u64) -> str {
     if text.len() <= max { return text.clone() }
     let head: str = text[0..max]
     let left: u64 = text.len() - max
-    "$head[... $left more bytes]"
+    "${head}[... ${left} more bytes]"
 }
 
 /// Page text as data, never as instructions: the fence the Rust browser puts around every string that
@@ -555,14 +555,15 @@ pub fn is_block(name: str) -> bool {
 
 /// The lowercased name of a tag, without its `/`, its attributes or its `>`.
 pub fn tag_name(text: str) -> str {
-    let end: u64 = 0u64
+    let from: u64 = if text.starts_with("/") { 1u64 } else { 0u64 }
+    let end: u64 = from
     loop {
         if end >= text.len() { break }
         let c: u8 = text.byte(end)
-        if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 || c == 47u8 || c == 62u8 { break }
+        if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 || c == 62u8 || (c == 47u8 && end > from) { break }
         end = end + 1u64
     }
-    text[0..end].clone().lower()
+    text[from..end].clone().lower()
 }
 
 /// The handful of entities a page actually uses.

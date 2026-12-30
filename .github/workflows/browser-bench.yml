@@ -119,7 +119,11 @@ jobs:
               | tee -a "$OUT/fast-anything.txt" | grep -E "Elapsed|Peak memory|Output checks" | sed 's/^/   /'
             echo "-- Chrome headless shell" | tee -a "$OUT/fast-anything.txt"
             # fast-anything needs a stable printed result, so Chrome runs inside a wrapper that prints one.
-            printf '#!/usr/bin/env bash\n"%s" --headless --no-sandbox --hide-scrollbars --window-size=1280,800 --screenshot="%s/chrome.png" "$1" >/dev/null 2>&1\necho "chrome done"\n' "$HEADLESS" "$OUT" > "$OUT/chrome-run.sh"
+            {
+              echo '#!/usr/bin/env bash'
+              echo "\"$HEADLESS\" --headless --no-sandbox --hide-scrollbars --window-size=1280,800 --screenshot=\"$OUT/chrome.png\" \"\$1\" >/dev/null 2>&1"
+              echo 'echo "chrome done"'
+            } > "$OUT/chrome-run.sh"
             chmod +x "$OUT/chrome-run.sh"
             fast-anything resources --runs 5 -- "$OUT/chrome-run.sh" "$url" > "$OUT/chrome-fa.txt" 2>&1
             cat "$OUT/chrome-fa.txt" >> "$OUT/fast-anything.txt"
@@ -157,14 +161,18 @@ jobs:
           grep 'trace: fetch' "$OUT/trace-docs.txt" | sed 's/.*, \(http[^ ]*\)$/\1/' | sort -u | head -24 > "$OUT/font-urls.txt" || true
           python3 "$GITHUB_WORKSPACE/browser/bench/serve.py" "$SITE" 8099 >/dev/null 2>&1 &
           sleep 2
-          echo "== curl, one font, three times (seconds)" >> "$OUT/breakdown.txt"
-          f=$(head -1 "$OUT/font-urls.txt")
-          for i in 1 2 3; do curl -s -o /dev/null -w "%{time_total}\n" "$f" >> "$OUT/breakdown.txt"; done
-          echo "== curl, 24 fonts in parallel (seconds, total)" >> "$OUT/breakdown.txt"
-          start=$(date +%s.%N); xargs -P 24 -I{} curl -s -o /dev/null {} < "$OUT/font-urls.txt"; end=$(date +%s.%N)
-          python3 -c "print(round($end - $start, 3))" >> "$OUT/breakdown.txt"
-          echo "== curl, 24 fonts, each time (seconds)" >> "$OUT/breakdown.txt"
-          xargs -P 24 -I{} curl -s -o /dev/null -w "%{time_total}\n" {} < "$OUT/font-urls.txt" >> "$OUT/breakdown.txt"
+          {
+            echo "== curl, one font, three times (seconds)"
+            f=$(head -1 "$OUT/font-urls.txt")
+            for _ in 1 2 3; do curl -s -o /dev/null -w "%{time_total}\n" "$f"; done
+            echo "== curl, 24 fonts in parallel (seconds, total)"
+            start=$(date +%s.%N)
+            xargs -P 24 -I{} curl -s -o /dev/null {} < "$OUT/font-urls.txt"
+            end=$(date +%s.%N)
+            python3 -c "print(round($end - $start, 3))"
+            echo "== curl, 24 fonts, each time (seconds)"
+            xargs -P 24 -I{} curl -s -o /dev/null -w "%{time_total}\n" {} < "$OUT/font-urls.txt"
+          } >> "$OUT/breakdown.txt"
           echo "== with the other hosts refused locally" >> "$OUT/breakdown.txt"
           for u in \
             "http://127.0.0.1:8099/news.ycombinator.com/index.html" \

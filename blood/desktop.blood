@@ -87,12 +87,16 @@ pub fn error_json(msg: str) -> str {
 pub fn shell_page() -> str {
     let head: str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
     let csp: str = "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; img-src data:\">"
+    // The phone build shows this page in a WebView, so it needs a viewport and touch-sized controls.
+    let view: str = "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+    let look: str = "<style>body{font:16px/1.5 system-ui;margin:20px;max-width:44rem}h1{font-size:1.3rem}"
+    let look2: str = "input,button{font:1rem/1.2 inherit;padding:12px;width:100%}pre{white-space:pre-wrap;word-break:break-word}</style>"
     let copy: str = "<title>Caius</title></head><body><h1>Caius</h1><p id=\"link\">connecting…</p>"
-    let form: str = "<p><input id=\"msg\" size=\"56\" placeholder=\"{&quot;Hello&quot;:{}}\"><button id=\"go\">ask</button></p>"
+    let form: str = "<p><input id=\"msg\" placeholder=\"{&quot;Hello&quot;:{}}\"><button id=\"go\" onclick=\"ask()\">ask</button></p>"
     let out: str = "<pre id=\"out\"></pre><script>async function ask(){const m=document.getElementById('msg').value;"
     let post: str = "const r=await fetch('/ask',{method:'POST',body:m});const t=await r.text();"
     let show: str = "document.getElementById('out').textContent=t}</script></body></html>"
-    "$head$csp$copy$form$out$post$show"
+    "$head$csp$view$look$look2$copy$form$out$post$show"
 }
 
 /// One `ClientMsg`, answered. The Rust app's `ask` hands it to the daemon instead, but the Blood

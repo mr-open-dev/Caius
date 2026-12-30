@@ -256,6 +256,8 @@ test "the shell routes each command of the Rust app" {
     assert home.contains("HTTP/1.1 200 OK")
     assert home.contains("<title>Caius</title>")
     assert home.contains("fetch('/ask'")
+    assert home.contains("<meta name=\"viewport\"")
+    assert home.contains("onclick=\"ask()\"")
     let status: str = caius.desktop.response_for(s, true, "GET", "/status", "")
     assert status.contains("\"daemon\":true")
     assert status.contains("\"sessions\":1")

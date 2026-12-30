@@ -27,6 +27,7 @@ Nothing here shares code with `rust/`. It is a re-implementation against the sam
 | Session, memory and usage state under `CAIUS_HOME` | `caius-store` (SQLite) | `state.blood` (JSON) |
 | Web version | `src/` (Next.js) | `web.blood` |
 | Desktop shell: one `ClientMsg` at a time, `artifact:` policy, https-only link check | `rust/apps/caius-app/src/main.rs` | `desktop.blood` |
+| Browser policy and page reader: private addresses, trackers, https-first, scripts, fences | `browser/crates/caius-browse/src/policy.rs`, `read.rs` | `browse.blood` |
 | Terminal output, control-code stripping | `print.rs` | `fault.blood`, `json.blood` |
 
 Deliberate simplifications, all forced by the toolchain's current first-party stack:
@@ -40,6 +41,13 @@ Deliberate simplifications, all forced by the toolchain's current first-party st
   program prints the answer and exits, and says so when no prompt was given.
 - **No tool execution yet.** The Rust CLI runs shell tools under a sandbox with approvals; the Blood
   port records sessions, memory, decisions and usage but does not run commands.
+- **The browser is the policy, not the engine.** `browser/crates/caius-browse` on the companion branch
+  parses with html5ever, styles with Stylo, lays out with Taffy and Parley, paints with Vello and runs
+  scripts with Boa. Blood 0.0.27 has none of that, so `browse.blood` ports the layer that decides what
+  may be loaded at all — every address test in `policy.rs`, the tracker list, the address bar, and the
+  rule that page text reaches the model as data — plus a single-pass text reader. `file:` inside allowed
+  folders is refused here, because deciding it needs a canonical path, and a name that *resolves* to a
+  private address slips through, because `std.sys.Net` in this toolchain does not resolve names.
 - **The desktop shell has no window.** `rust/apps/caius-app` is a Tauri binary: the webview needs Node,
   a bundler and a display. Blood 0.0.27 does ship a UI kit (`pkg/ui`, and `pkg/tui` for terminals), but
   adding a third-party-scale dependency to this port is a separate step, so the shell here keeps the
@@ -67,6 +75,7 @@ blood test                        # the tests in tests.blood
 blood build caius.main -o ./caius-blood   # the CLI
 blood build caius.web.main -o ./caius-web # the web console
 blood build caius.desktop.main -o ./caius-desktop  # the desktop shell
+blood build caius.browse.main -o ./caius-browse   # the browser policy and reader
 
 CAIUS_HOME=/tmp/caius ./caius-blood provider add local \
   --kind ollama --url http://127.0.0.1:11434 --model llama3.1 --key-env OLLAMA_KEY
@@ -95,6 +104,8 @@ CAIUS_HOME=/tmp/caius ./caius-blood -p "Say hello." --chat
 | `fault.blood` | `Fault`, terminal output, control-code stripping, file helpers |
 | `web.blood` | The web console (`caius.web.main`) |
 | `desktop.blood` | The desktop shell (`caius.desktop.main`): routes, artifact policy, link check |
+| `browse.blood` | The browser policy (`caius.browse.main`): addresses, trackers, page text |
+| `android/` | Gradle wrapper that starts the Blood shell binary on a phone; no Caius logic in it |
 | `tests.blood` | Tests for the pure helpers |
 
 ---
@@ -149,6 +160,41 @@ This is **not** a replacement for the window measurement. `speed.yml` builds the
 times it on a virtual screen with `scripts/bench/desktop.py` (window shown, settled memory, idle
 memory); the Blood port has no window to put in front of `xdotool`, so no desktop timing is claimed
 for it here.
+
+### The browser policy
+
+`caius-browse` opens a page only after `policy.rs`'s rules have been applied, and prints what the page
+says as fenced data:
+
+```sh
+./caius-browse --policy                       # verdicts for every address spelling, needs no network
+./caius-browse http://127.0.0.1:8799/page.html
+./caius-browse --agent http://127.0.0.1:8799/page.html   # an agent has to ask first: exit 2
+```
+
+The CI job runs all three against a local page: it checks the text comes out without markup, styles or
+scripts, that the agent is asked before a local address opens, that `javascript:` and `file:` are
+refused, and that page text arrives inside the `begin page text` fence.
+
+### The Android build
+
+`.github/workflows/blood-android.yml` cross-compiles the same shell for a phone and uploads an APK:
+
+```sh
+blood build caius.desktop.main --target android-arm64 -o ./out/caius-desktop
+cp ./out/caius-desktop android/app/src/main/jniLibs/arm64-v8a/libcaius_blood.so
+(cd android && gradle assembleDebug)   # app/build/outputs/apk/debug/app-debug.apk
+```
+
+Blood 0.0.27 lists `android-arm64` (`aarch64-unknown-linux-android28`) as a linkable target, and the
+runner's NDK supplies the toolchain. The last run produced a 381 kB APK holding a 665 kB
+PIE AArch64 executable; `blood/android/MainActivity.java` starts it, waits for its loopback port and
+shows the page. No Caius decision is made in Java.
+
+Because a runner has no phone, and an Android binary needs bionic's loader, the same sources are also
+built for `linux-arm64` and **executed** under QEMU: the policy on the command line and the shell
+answering `/status`, `/ask` and `/artifact` over loopback. That step is advisory, so a linker problem in
+the cross sysroot cannot hide a green APK build.
 
 ### What the last run measured
 

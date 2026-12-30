@@ -23,7 +23,14 @@ def notice(text):
     print(f"::notice title=Pairing code::{text}", flush=True)
 
 
+def report_tail(buf, why):
+    """The end of the CLI output, as a notice, so that a failure can be read in the run."""
+    tail = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", buf)[-1500:]
+    notice(f"{why}. Output end: " + tail.replace("\r", "").replace("\n", " | "))
+
+
 def pair_once(scopes, deadline):
+    started = time.time()
     master, slave = pty.openpty()
     proc = subprocess.Popen(
         ["caius", "device", "pair", "--scopes", scopes],
@@ -38,6 +45,9 @@ def pair_once(scopes, deadline):
     code = None
     answered = False
     while time.time() < deadline:
+        if code is None and time.time() - started > 90:
+            report_tail(buf, "No pairing code after 90 seconds")
+            break
         ready, _, _ = select.select([master], [], [], 1.0)
         if master in ready:
             try:
@@ -62,6 +72,8 @@ def pair_once(scopes, deadline):
     if proc.poll() is None:
         proc.kill()
     proc.wait()
+    if code is None:
+        report_tail(buf, f"No code this round (exit {proc.returncode})")
     os.close(master)
     return proc.returncode
 
@@ -74,6 +86,7 @@ def main():
     while time.time() < deadline - 10:
         round_no += 1
         print(f"--- pairing round {round_no}", flush=True)
+        notice(f"Pairing round {round_no} started")
         pair_once(scopes, deadline)
         time.sleep(2)
     print("Pairing window closed.", flush=True)

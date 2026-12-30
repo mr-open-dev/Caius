@@ -10,16 +10,6 @@ priv fn body_of(body: str, kind: str) -> str {
     caius.reply_from_body(body, kind) ?? ""
 }
 
-priv fn doc_of(text: str) -> std.json.Doc {
-    caius.parse_json(text) ?? std.json.Doc.new()
-}
-
-priv fn field_of(item: str, key: str, raw_value: str) -> std.json.Doc fails { caius.Fault } {
-    let text: str = caius.set_field(item, key, raw_value)?
-    let doc: std.json.Doc = caius.parse_json(text)?
-    doc
-}
-
 test "jstr escapes quotes, backslashes and control characters" {
     assert caius.jstr("plain") == "\"plain\""
     assert caius.jstr("a\nb") == "\"a\\nb\""
@@ -101,7 +91,8 @@ test "parse_args handles -p, --chat and -C" {
 }
 
 test "state JSON round-trips through Doc readers" {
-    let empty: std.json.Doc = caius.doc_of(caius.empty_state_json())
+    let empty_text: str = caius.empty_state_json()
+    let empty: std.json.Doc = caius.parse_json(empty_text)?
     assert caius.doc_u64(empty.root(), "next_id") == 1u64
     assert caius.doc_array(empty.root(), "providers").len() == 0u64
     let s: caius.State = caius.State {
@@ -121,7 +112,8 @@ test "state JSON round-trips through Doc readers" {
         trusts: [],
         usage: [],
     }
-    let saved: std.json.Doc = caius.doc_of(caius.state_encode(s))
+    let saved_text: str = caius.state_encode(s)
+    let saved: std.json.Doc = caius.parse_json(saved_text)?
     assert caius.doc_str(saved.root(), "default_provider") == "bench"
     let providers: Vec<str> = caius.doc_array(saved.root(), "providers")
     assert providers.len() == 1u64
@@ -140,9 +132,11 @@ test "state JSON round-trips through Doc readers" {
 
 test "set_field replaces and appends JSON fields" {
     let item: str = caius.jobj([caius.jstr_field("id", "1"), caius.jbool_field("enabled", false)])
-    let toggled: std.json.Doc = caius.field_of(item, "enabled", "true")?
+    let toggled_text: str = caius.set_field(item, "enabled", "true")?
+    let toggled: std.json.Doc = caius.parse_json(toggled_text)?
     assert caius.doc_bool(toggled.root(), "enabled")
-    let named: std.json.Doc = caius.field_of(caius.set_bool_field(item, "enabled", true)?, "name", caius.jstr("bench"))?
+    let named_text: str = caius.set_field(caius.set_bool_field(item, "enabled", true)?, "name", caius.jstr("bench"))?
+    let named: std.json.Doc = caius.parse_json(named_text)?
     assert caius.doc_str(named.root(), "name") == "bench"
     assert caius.doc_bool(named.root(), "enabled")
     assert caius.doc_str(named.root(), "id") == "1"

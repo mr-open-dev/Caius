@@ -50,7 +50,7 @@ pub fn add_provider(mut s: caius.State, name: str, kind: str, url: str, model: s
     caius.upsert_item(mut s.providers, "name", name, item)
     if s.default_provider.is_empty() {
         s.default_provider = name.clone()
-        s.default_model = model
+        s.default_model = model.clone()
     }
     item
 }

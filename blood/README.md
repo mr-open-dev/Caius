@@ -153,8 +153,10 @@ curl -s 'localhost:3199/open?url=https://example.com'  # the link the browser ma
 `/status` with and without a daemon, `Hello`/`ProviderList`/`ListSessions`/`Artifact` through `/ask`,
 a malformed message refused with `400`, `GET /ask` refused with `405`, an artifact served with
 `Content-Security-Policy: default-src 'none'`, `X-Content-Type-Options: nosniff` and the right MIME
-type, an unknown artifact as `404`, `https` links allowed and `http:`/`file:` links refused. The same
-checks exist as unit tests on `caius.desktop.response_for`, which needs no socket.
+type, an unknown artifact as `404`, `https` links allowed and `http:`/`file:` links refused, and — because
+the phone build shows this page in a WebView — a viewport meta and a button that has a handler. Twenty-three
+checks, all passing. The same checks exist as unit tests on `caius.desktop.response_for`, which needs no
+socket, and `blood test` runs 28 of them.
 
 This is **not** a replacement for the window measurement. `speed.yml` builds the real `caius-app` and
 times it on a virtual screen with `scripts/bench/desktop.py` (window shown, settled memory, idle
@@ -187,13 +189,18 @@ cp ./out/caius-desktop android/app/src/main/jniLibs/arm64-v8a/libcaius_blood.so
 ```
 
 Blood 0.0.27 lists `android-arm64` (`aarch64-unknown-linux-android28`) as a linkable target, and the
-runner's NDK supplies the toolchain. The last run produced a 381 kB APK holding a 665 kB
-PIE AArch64 executable; `blood/android/MainActivity.java` starts it, waits for its loopback port and
-shows the page. No Caius decision is made in Java.
+runner's NDK supplies the toolchain. The last build produced a 382 kB APK holding a 667 kB PIE AArch64
+executable (`lib/arm64-v8a/libcaius_blood.so`, sha256 starting `3df25ebc`);
+`blood/android/MainActivity.java` starts it, waits for its loopback port and shows the page in a
+WebView. No Caius decision is made in Java, and the APK is debug-signed and arm64-only — for sideloading,
+not for Play.
 
 Because a runner has no phone, and an Android binary needs bionic's loader, the same sources are also
-built for `linux-arm64` and **executed** under QEMU: the policy on the command line and the shell
-answering `/status`, `/ask` and `/artifact` over loopback. That step is advisory, so a linker problem in
+built for `linux-arm64` and **executed** under QEMU: the policy refusing `file:` and a public page that
+reaches into the network, and the shell binding its port, answering a `ClientMsg`, serving an artifact
+with its policy and rendering the phone page. Ten checks, all passing (`fail=0`). Linking an arm64
+glibc target needed the cross `-dev` packages, and nothing else: the compiler wrapper Blood suggests
+was what failed, with Clang invoked without input files. That step is advisory, so a linker problem in
 the cross sysroot cannot hide a green APK build.
 
 ### What the last run measured
@@ -203,9 +210,9 @@ model server, each row one whole command as a user starts it:
 
 | workload | Caius (Rust) | Caius (Blood) | Blood / Rust |
 | --- | --- | --- | --- |
-| start-up (`--version`) | 1.6 ms | 0.7 ms | 0.44x |
-| one reply (`-p "Say hello." --chat`) | 43.4 ms | 1.9 ms | 0.04x |
-| peak RSS while replying | 13.2 MB | 2.5 MB | 0.19x |
+| start-up (`--version`) | 2.2 ms | 1.0 ms | 0.45x |
+| one reply (`-p "Say hello." --chat`) | 45.5 ms | 3.1 ms | 0.07x |
+| peak RSS while replying | 12.6 MB | 2.6 MB | 0.21x |
 
 Read that with the caveat the report itself prints: the two programs do not do identical work behind
 the same command. The Rust build serves `-p` through its background daemon (`caiusd`) and records the

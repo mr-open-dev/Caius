@@ -27,14 +27,14 @@ jobs:
     name: Caius computer
     runs-on: ubuntu-24.04
     timeout-minutes: 280
-    env:
-      CAIUS_HOME: ${{ runner.temp }}/caius
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: rust }
+      - name: Where Caius keeps its files
+        run: echo "CAIUS_HOME=$RUNNER_TEMP/caius" >> "$GITHUB_ENV"
       - name: Build the daemon and the command line
         working-directory: rust
         run: cargo build --release --locked -p caiusd -p caius-cli

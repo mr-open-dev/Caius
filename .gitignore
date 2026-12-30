@@ -22,3 +22,11 @@ android/local.properties
 
 # npm package output (made by npm/scripts/assemble.sh)
 npm/out/
+
+# Python benchmark helpers
+__pycache__/
+*.pyc
+
+# blood/android Gradle outputs (the shell binary arrives from the workflow)
+blood/android/app/build
+blood/android/.gradle

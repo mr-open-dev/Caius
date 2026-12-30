@@ -212,11 +212,9 @@ pub fn Memory() -> impl IntoView {
     load();
     let on = Callback::new(move |a: Act| {
         let msg = match a {
-            Act::Add { subject, fact, project } => M::MemoryAdd {
-                subject,
-                fact,
-                project: if project { open.get_untracked() } else { None },
-            },
+            Act::Add { subject, fact, project } => {
+                M::MemoryAdd { subject, fact, project: if project { open.get_untracked() } else { None } }
+            }
             Act::Edit { id, fact } => M::MemoryEdit { id, fact },
             Act::Pin { id, pinned } => M::MemoryPin { id, pinned },
             Act::Forget { id } => M::MemoryForget { id },

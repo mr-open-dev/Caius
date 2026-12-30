@@ -87,7 +87,11 @@ jobs:
           node tests/mock.mjs > "$RUNNER_TEMP/mock.log" 2>&1 &
           npx next start -p 3100 > "$RUNNER_TEMP/next.log" 2>&1 &
           # Starting the server can take over a minute on a busy runner; the log says why when it does not start.
-          timeout 180 bash -c 'until curl -sf http://127.0.0.1:3100/api/health; do sleep 2; done' || { tail -n 40 "$RUNNER_TEMP/next.log" | sed 's/^/::error::/'; exit 1; }
+          timeout 180 bash -c 'until curl -sf http://127.0.0.1:3100/api/health; do sleep 2; done' || {
+            { echo "Interface server did not answer in 180 s."; echo "--- next.log"; cat "$RUNNER_TEMP/next.log"; echo "--- mock.log"; cat "$RUNNER_TEMP/mock.log"; echo "--- processes"; ps -ef | grep -E "next|node" | grep -v grep; echo "--- curl"; curl -sv http://127.0.0.1:3100/api/health 2>&1 | tail -n 8; } > "$RUNNER_TEMP/diag.txt" 2>&1
+            python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Interface server did not start" "$RUNNER_TEMP/diag.txt" 80
+            exit 1
+          }
           mkdir -p shots
           SHOTS=shots node tests/e2e.mjs > "$RUNNER_TEMP/e2e.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Browser test failed" "$RUNNER_TEMP/e2e.log" 60; exit 1; }
           tail -n 5 "$RUNNER_TEMP/e2e.log"

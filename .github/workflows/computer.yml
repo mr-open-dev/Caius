@@ -4,6 +4,10 @@
 name: Caius computer
 
 on:
+  # Runs when this file changes on the branch, so it works before it reaches the default branch.
+  push:
+    branches: [arena/b8db6ac7-caius]
+    paths: [".github/workflows/computer.yml"]
   workflow_dispatch:
     inputs:
       minutes:

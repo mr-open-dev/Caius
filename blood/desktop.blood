@@ -192,7 +192,7 @@ pub fn response_for(s: caius.State, daemon_online: bool, method: str, path: str,
     }
     if path.starts_with("/open") {
         let mark: u64 = caius.find_or(path, "?url=", path.len())
-        let url: str = if mark < path.len() { path[mark + 5u64..path.len()] } else { caius.desktop.string_field(body, "url") }
+        let url: str = if mark < path.len() { path[mark + 5u64..path.len()].clone() } else { caius.desktop.string_field(body, "url") }
         if caius.desktop.open_url_ok(url) {
             return caius.desktop.reply("200 OK", "application/json", caius.jobj([
                 caius.jbool_field("allowed", true),
@@ -248,7 +248,8 @@ pub fn request_body(text: str) -> str {
 /// The method and target of the request line, defaulting to a safe `GET /`.
 pub fn request_line(text: str) -> (str, str) {
     let end: u64 = caius.find_or(text, "\r\n", text.len())
-    let first: str = if end >= text.len() { text } else { text[0..end] }
+    // Owned, not a view of the caller's buffer: `split` below keeps pieces of it alive.
+    let first: str = if end >= text.len() { text.clone() } else { text[0..end].clone() }
     let parts: Vec<str> = first.split(" ")
     let method: str = if parts.len() > 0u64 { parts[0].clone() } else { "GET" }
     let path: str = if parts.len() > 1u64 { parts[1].clone() } else { "/" }

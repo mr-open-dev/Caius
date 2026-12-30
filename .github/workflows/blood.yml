@@ -288,6 +288,9 @@ jobs:
               esac
             }
             check_body   "window frame"          http://127.0.0.1:3199/ '<title>Caius</title>'
+            check_body   "phone viewport"        http://127.0.0.1:3199/ 'name="viewport"'
+            check_body   "button has a handler"  http://127.0.0.1:3199/ 'onclick="ask()"'
+            check_body   "hints are offered"     http://127.0.0.1:3199/ 'id="hints"'
             check_body   "status online"         http://127.0.0.1:3199/status '"online":true'
             check_body   "daemon seen offline"   http://127.0.0.1:3199/status '"daemon":false'
             check_post   "ask Hello"             http://127.0.0.1:3199/ask '{"Hello":{}}' caius-blood

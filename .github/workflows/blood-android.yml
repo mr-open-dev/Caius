@@ -249,7 +249,9 @@ jobs:
             if [ "$ready" = 1 ]; then echo "ok    arm64 shell binds its port"; else echo "FAIL  arm64 shell binds its port"; cat "$OUT/arm64-shell.log"; fail=1; fi
             body="$(curl -s -X POST -d '{"ListSessions":{}}' http://127.0.0.1:3198/ask 2>&1)"
             case "$body" in *"s-1"*) echo "ok    arm64 shell answers a ClientMsg" ;; *) echo "FAIL  arm64 shell answers a ClientMsg: $body"; fail=1 ;; esac
-            page="$(curl -s http://127.0.0.1:3198/ 2>&1)"
+            page="$(curl -sS http://127.0.0.1:3198/ 2>&1)"
+            echo "page bytes: $(printf '%s' "$page" | wc -c)"
+            echo "page tail: $(printf '%s' "$page" | tail -c 120)"
             case "$page" in *'name="viewport"'*) echo "ok    arm64 page is sized for a phone" ;; *) echo "FAIL  arm64 page is sized for a phone"; fail=1 ;; esac
             case "$page" in *'onclick="ask()"*'*) echo "ok    arm64 page's button has a handler" ;; *) echo "FAIL  arm64 page's button has a handler"; fail=1 ;; esac
             headers="$(curl -s -D - -o /dev/null http://127.0.0.1:3198/artifact/a-1 | tr 'A-Z' 'a-z')"

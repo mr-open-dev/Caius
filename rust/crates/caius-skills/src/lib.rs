@@ -21,6 +21,8 @@ pub enum Origin {
     Shared,
     /// Comes from a repository, so it needs approval first (SK-06).
     Project,
+    /// Shipped with Caius from a public skill pack. Off until the user switches it on.
+    Preinstalled,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -164,12 +166,35 @@ pub fn discover(user_dir: &Path, project: Option<&Path>) -> (Vec<Skill>, Vec<Str
             }
         }
     }
-    for b in bundled() {
+    for b in bundled().into_iter().chain(preinstalled()) {
         if !out.iter().any(|o| o.name == b.name) {
             out.push(b);
         }
     }
     (out, errs)
+}
+
+mod preinstalled_list {
+    include!("preinstalled.rs");
+}
+
+/// The skills of the public packs in `preinstalled/`, copied by `scripts/skills/import_preinstalled.py`.
+pub fn preinstalled() -> Vec<Skill> {
+    preinstalled_list::SKILLS
+        .iter()
+        .filter_map(|&(pack, n, text)| {
+            let (name, description, at) = parse(text, n).ok()?;
+            Some(Skill {
+                name,
+                description,
+                path: PathBuf::from(format!("preinstalled:{pack}/{n}")),
+                origin: Origin::Preinstalled,
+                hash: blake3::hash(text.as_bytes()).to_hex().to_string(),
+                files: vec!["SKILL.md".into()],
+                body: Some(&text[at..]),
+            })
+        })
+        .collect()
 }
 
 pub fn bundled() -> Vec<Skill> {
@@ -214,6 +239,14 @@ mod tests {
         let b = bundled();
         assert_eq!(b.len(), 7);
         assert!(b.iter().all(|s| !s.body().unwrap().trim().is_empty()));
+    }
+
+    #[test]
+    fn all_preinstalled_skills_parse() {
+        // The importer checks the same rules, so every copied skill must load here.
+        let p = preinstalled();
+        assert_eq!(p.len(), preinstalled_list::SKILLS.len());
+        assert!(p.iter().all(|s| s.origin == Origin::Preinstalled && !s.body().unwrap().trim().is_empty()));
     }
 
     #[test]

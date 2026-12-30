@@ -27,6 +27,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn chunks_ask_for_the_next_range() {
+        assert_eq!(range_header(0).1, format!("bytes=0-{}", CHUNK - 1));
+        assert_eq!(range_header(CHUNK).1, format!("bytes={}-{}", CHUNK, 2 * CHUNK - 1));
+    }
+
+    #[test]
     fn poster_from_a_generated_clip() {
         // Skips where FFmpeg is not installed, so local `cargo test` needs no extra tools.
         if Command::new("ffmpeg").arg("-version").output().is_err() {
@@ -48,4 +54,65 @@ mod tests {
         assert_eq!(&head[1..4], b"PNG");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+/// Bytes asked for in one range request. Only one chunk is in RAM at a time.
+pub const CHUNK: u64 = 1 << 20;
+
+/// The range header for the chunk that starts at `start`.
+pub fn range_header(start: u64) -> (String, String) {
+    ("range".into(), format!("bytes={}-{}", start, start + CHUNK - 1))
+}
+
+/// Copies a video into `out` in chunks, one range request each, so RAM holds one chunk.
+/// `first` is signalled once the first chunk is on disk. Returns the bytes written.
+/// A server that ignores ranges and sends the whole file in one reply is handled too.
+pub fn fetch_to_disk(
+    net: &crate::net::Net,
+    page: &url::Url,
+    video: &url::Url,
+    out: &Path,
+    first: Option<std::sync::mpsc::Sender<()>>,
+) -> Result<u64, String> {
+    use std::io::Write;
+    let mut file = std::fs::File::create(out).map_err(|e| e.to_string())?;
+    let mut start = 0u64;
+    let mut first = first;
+    loop {
+        let send = crate::net::Send { headers: vec![range_header(start)], ..crate::net::Send::get(video.clone()) };
+        let got = net.part(page, &send).map_err(|e| e.to_string())?;
+        if got.status >= 400 {
+            return Err(format!("video answered {}", got.status));
+        }
+        file.write_all(&got.bytes).map_err(|e| e.to_string())?;
+        file.flush().map_err(|e| e.to_string())?;
+        if let Some(tx) = first.take() {
+            let _ = tx.send(());
+        }
+        let n = got.bytes.len() as u64;
+        start += n;
+        // A whole-file reply (200) or a short last chunk ends the download.
+        if got.status == 200 || n < CHUNK {
+            break;
+        }
+    }
+    Ok(start)
+}
+
+/// Starts a background download of `video` into `dir`, then makes a poster from the first chunk.
+/// Returns the poster path if one was made. The rest of the download keeps going on its own thread.
+pub fn start(net: crate::net::Net, page: url::Url, video: url::Url, dir: PathBuf) -> Option<PathBuf> {
+    std::fs::create_dir_all(&dir).ok()?;
+    let file = dir.join("video.bin");
+    let poster = dir.join("poster.png");
+    let (tx, rx) = std::sync::mpsc::channel::<()>();
+    let f2 = file.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = fetch_to_disk(&net, &page, &video, &f2, Some(tx)) {
+            eprintln!("video download stopped: {e}");
+        }
+    });
+    // Wait only until the first chunk is on disk. If the download fails before it, there is no poster.
+    rx.recv().ok()?;
+    first_frame(&file, &poster).ok()
 }

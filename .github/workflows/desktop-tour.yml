@@ -80,6 +80,9 @@ jobs:
           sleep 8
           DISPLAY=:99 import -window root "$T/03-plugins.png"
           # Ask the local model something in the chat, then wait for the answer.
+          # Plugins was opened above, so go back to a new chat first ("New chat" sits at about 60, 74).
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 120 74 click 1 || true
+          sleep 4
           DISPLAY=:99 xdotool mousemove --window "$WIN" 700 517 click 1 || true
           sleep 2
           DISPLAY=:99 xdotool type --delay 60 "Reply with the word pong and nothing else." || true

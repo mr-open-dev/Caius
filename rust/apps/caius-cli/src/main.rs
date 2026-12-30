@@ -212,6 +212,9 @@ enum SkillCmd {
     },
     Enable {
         name: String,
+        /// Enable without the question. Only after reading the files yourself.
+        #[arg(long)]
+        yes: bool,
     },
     Disable {
         name: String,
@@ -556,7 +559,7 @@ async fn real_main(cli: Cli) -> Result<i32> {
         Cmd::Skill(s) => match s {
             SkillCmd::List => show(c.ask(M::SkillList { cwd: Some(here()?) }).await?),
             SkillCmd::Add { source } => show(c.ask(M::SkillAdd { source }).await?),
-            SkillCmd::Enable { name } => {
+            SkillCmd::Enable { name, yes } => {
                 let v = c.ask(M::SkillList { cwd: Some(here()?) }).await?;
                 let s = v["skills"]
                     .as_array()
@@ -566,9 +569,11 @@ async fn real_main(cli: Cli) -> Result<i32> {
                     .find(|s| s["name"] == name.as_str())
                     .with_context(|| format!("no skill `{name}`"))?;
                 print::value(s);
-                if !confirm(
-                    "These files can steer Caius, and it may run the scripts (with the usual approvals). Enable?",
-                )? {
+                if !yes
+                    && !confirm(
+                        "These files can steer Caius, and it may run the scripts (with the usual approvals). Enable?",
+                    )?
+                {
                     return Ok(1);
                 }
                 show(c.ask(M::SkillEnable { name, enabled: true, cwd: Some(here()?) }).await?);

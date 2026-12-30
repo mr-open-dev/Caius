@@ -32,7 +32,7 @@ def check(name, ok, detail):
 
 
 def ask(prompt):
-    return run(["caius", "start", "-p", prompt, "--print", "-C", str(WORK)])
+    return run(["caius", "--print", "-C", str(WORK), prompt])
 
 
 # 1. The computer itself
@@ -48,7 +48,7 @@ check("model answers a prompt", code == 0 and "pong" in out.lower(), out)
 # 3. Skills: preinstalled list, enable one, install from a folder, use one
 code, out = run(["caius", "skill", "list"])
 check("preinstalled skills are listed", code == 0 and out.count("preinstalled") > 300, f"{out.count('preinstalled')} lines")
-code, out = run(["caius", "skill", "enable", "grill-me"])
+code, out = run(["caius", "skill", "enable", "grill-me", "--yes"])
 check("enable a preinstalled skill", code == 0, out)
 src = WORK / "skill-src" / "my-test-skill"
 src.mkdir(parents=True, exist_ok=True)

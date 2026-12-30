@@ -77,6 +77,8 @@ jobs:
       - run: npm run build && npm run typecheck && npm run lint
       - name: Use it like a person
         run: |
+          set -Eeuo pipefail
+          trap 'echo "::error::Browser test step failed at: $BASH_COMMAND"' ERR
           npm install --no-save playwright@1.66.1
           npx playwright install --with-deps chromium
           node tests/mock.mjs > "$RUNNER_TEMP/mock.log" 2>&1 &

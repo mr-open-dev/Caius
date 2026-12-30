@@ -1,0 +1,3 @@
+# The Blood binary is built by the workflow and dropped here; it is a build product, not source.
+*
+!.gitignore

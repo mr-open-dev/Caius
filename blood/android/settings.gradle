@@ -1,0 +1,16 @@
+// Settings for the Android wrapper around the Blood desktop shell.
+pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = 'caius-blood'
+include ':app'

@@ -1,0 +1,241 @@
+name: Blood Android build (an APK to test)
+
+# Cross-compiles the Blood desktop shell (blood/desktop.blood) for android-arm64 and packages it as a
+# sideloadable APK. The wrapper in blood/android contains no Caius logic: it starts the Blood binary and
+# shows the page that binary serves. By hand: Actions → Blood Android build → Run workflow.
+#
+# The artifact is downloadable from Actions → this run → Artifacts. It is debug-signed, so it installs
+# with `adb install -r` or by opening it on the phone; it is not a Play-ready release.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/blood-android.yml"
+      - "blood/android/**"
+      - "blood/desktop.blood"
+
+permissions:
+  contents: read
+  checks: write
+
+concurrency:
+  group: blood-android-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BLOOD_VERSION: "0.0.27"
+  ABI: arm64-v8a
+  PACKAGED_NAME: libcaius_blood.so
+
+jobs:
+  apk:
+    name: Build the Blood APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Choose the results folder
+        run: echo "OUT=$RUNNER_TEMP/blood-android" >> "$GITHUB_ENV"
+
+      - name: Install Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+          clang --version
+
+      - name: Install the Blood toolchain
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/dev/tools/install/install.sh -o /tmp/install-blood.sh
+          sh /tmp/install-blood.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Show the Android SDK on the runner
+        run: |
+          mkdir -p "$OUT"
+          echo "ANDROID_HOME=${ANDROID_HOME:-}"
+          echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-}"
+          ls -1 "${ANDROID_HOME:-/usr/local/lib/android/sdk}" 2>/dev/null | sed 's/^/  sdk: /'
+          ls -1 "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" 2>/dev/null | sed 's/^/  ndk: /'
+
+      # Blood reads ANDROID_NDK_HOME (or ANDROID_HOME) when it links an Android target, and the runner
+      # keeps several NDKs, so pick the newest one that actually has a toolchain in it.
+      - name: Point at an Android NDK
+        run: |
+          pick() {
+            for d in "$ANDROID_NDK_HOME" "$HOME/Android/Sdk/ndk" "${ANDROID_HOME:-}/ndk" "${ANDROID_HOME:-}/ndk-bundle"; do
+              [ -n "$d" ] || continue
+              if [ -f "$d/source.properties" ]; then echo "$d"; return 0; fi
+              if [ -d "$d" ]; then
+                latest="$(ls -1 "$d" 2>/dev/null | sort -V | tail -n 1)"
+                if [ -n "$latest" ] && [ -d "$d/$latest" ]; then echo "$d/$latest"; return 0; fi
+              fi
+            done
+            return 1
+          }
+          ndk="$(pick)" || { echo "no NDK on this runner" >&2; exit 1; }
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=${ANDROID_HOME:-$ndk/../}" >> "$GITHUB_ENV"
+          echo "using NDK: $ndk"
+          ls "$ndk/toolchains/llvm/prebuilt" 2>/dev/null | sed 's/^/  toolchain: /'
+
+      - name: Build the shell for android-arm64
+        working-directory: blood
+        run: |
+          mkdir -p "$OUT"
+          set +e
+          blood build caius.desktop.main --target android-arm64 -o "$OUT/caius-android" > "$OUT/android-build.txt" 2>&1
+          status=$?
+          set -e
+          cat "$OUT/android-build.txt"
+          exit $status
+
+      - name: Report the Android build diagnostics
+        if: failure()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-android/android-build.txt
+          label: blood android build
+
+      # A phone cannot run a binary for the wrong architecture, and a mistake here is invisible in the
+      # APK listing, so check the ELF header instead of trusting the compiler.
+      - name: Check the binary and stage it
+        run: |
+          bin="$OUT/caius-android"
+          if [ -d "$bin" ]; then bin="$(find "$bin" -type f -perm -u+x | head -n 1)"; fi
+          if [ ! -f "$bin" ]; then
+            echo "::error::the android build produced no file"
+            ls -lR "$OUT" || true
+            exit 1
+          fi
+          file "$bin" | tee "$OUT/android-file.txt"
+          case "$(file -b "$bin")" in
+            *"ELF 64-bit"*) ;;
+            *) echo "::error::the build is not a 64-bit ELF: $(file -b "$bin")"; exit 1 ;;
+          esac
+          readelf -h "$bin" | tee "$OUT/android-header.txt"
+          readelf -h "$bin" | grep -q "AArch64" || { echo "::error::the build is not arm64"; exit 1; }
+          lib="blood/android/app/src/main/jniLibs/$ABI/$PACKAGED_NAME"
+          mkdir -p "$(dirname "$lib")"
+          cp "$bin" "$lib"
+          ls -l "$lib" | tee "$OUT/android-staged.txt"
+
+      - name: Set up the JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Assemble the debug APK
+        run: |
+          set +e
+          gradle --no-daemon -p blood/android assembleDebug > "$OUT/gradle.txt" 2>&1
+          status=$?
+          set -e
+          tail -n 60 "$OUT/gradle.txt"
+          exit $status
+
+      - name: Report the Gradle output
+        if: failure()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-android/gradle.txt
+          label: blood gradle
+
+      - name: Check the APK carries the binary
+        run: |
+          apk="blood/android/app/build/outputs/apk/debug/app-debug.apk"
+          test -f "$apk" || { echo "::error::no APK at $apk"; find blood/android -name '*.apk' || true; exit 1; }
+          cp "$apk" "$OUT/caius-blood-debug.apk"
+          {
+            unzip -l "$apk" | grep -E "lib/|AndroidManifest|classes.dex" || true
+            echo
+            echo "size: $(stat -c %s "$apk") bytes"
+            echo "sha256: $(sha256sum "$apk" | cut -d' ' -f1)"
+            readelf -h "blood/android/app/src/main/jniLibs/$ABI/$PACKAGED_NAME" | head -n 12
+          } | tee "$OUT/apk-check.txt"
+          unzip -l "$apk" | grep -q "$PACKAGED_NAME" || { echo "::error::the APK does not contain the Blood binary"; exit 1; }
+
+      - name: Show the APK and how to test it
+        if: always()
+        run: |
+          {
+            echo "# Blood APK"
+            echo
+            if [ -f "$OUT/caius-blood-debug.apk" ]; then
+              echo "Built: \`caius-blood-debug.apk\` ($(stat -c %s "$OUT/caius-blood-debug.apk") bytes),"
+              echo "downloadable from the **Artifacts** section of this run."
+              echo
+              echo '```'
+              cat "$OUT/apk-check.txt" 2>/dev/null || true
+              echo '```'
+            else
+              echo "No APK was produced. Look at the \`blood android build\` and \`blood gradle\` reports."
+            fi
+            echo
+            echo "## Try it"
+            echo '```sh'
+            echo "adb install -r caius-blood-debug.apk     # or open it on the phone"
+            echo "adb shell am start -n dev.mropen.caiusblood/dev.mropen.caiusblood.MainActivity"
+            echo "adb shell run-as dev.mropen.caiusblood cat cache/shell.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # The runner has no phone, and an Android binary needs bionic's loader, so the same Blood sources
+      # are also built for linux-arm64 and run under QEMU: that is what proves the arm64 code paths
+      # actually work, as opposed to merely cross-compiling.
+      - name: Run the arm64 build under QEMU
+        continue-on-error: true
+        run: |
+          {
+            sudo apt-get install -y qemu-user-static libc6-arm64-cross
+            working="$OUT/qemu"
+            mkdir -p "$working"
+            set +e
+            (cd blood && blood build caius.browse.main --target linux-arm64 -o "$working/caius-browse-arm64") > "$OUT/arm64-build.txt" 2>&1
+            status=$?
+            set -e
+            tail -n 20 "$OUT/arm64-build.txt"
+            if [ $status -ne 0 ]; then echo "cross build failed, nothing to run"; exit 0; fi
+            bin="$working/caius-browse-arm64"
+            if [ -d "$bin" ]; then bin="$(find "$bin" -type f -perm -u+x | head -n 1)"; fi
+            file "$bin"
+            sysroot=/usr/aarch64-linux-gnu
+            set +e
+            qemu-aarch64 -L "$sysroot" "$bin" --policy > "$OUT/arm64-policy.txt" 2>&1
+            status=$?
+            set -e
+            echo "qemu exit: $status"
+            head -n 20 "$OUT/arm64-policy.txt"
+            exit $status
+          } > "$OUT/arm64-run.txt" 2>&1
+          status=$?
+          cat "$OUT/arm64-run.txt"
+          exit $status
+
+      - name: Publish the Android report
+        if: always()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-android/arm64-run.txt
+          label: blood android arm64 run
+          level: notice
+          conclusion: neutral
+
+      - name: Keep the APK
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: caius-blood-android
+          path: ${{ runner.temp }}/blood-android
+          if-no-files-found: warn

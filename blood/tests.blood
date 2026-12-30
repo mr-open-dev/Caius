@@ -309,3 +309,149 @@ test "request parsing waits for the whole body" {
     let (m0, p0): (str, str) = caius.desktop.request_line("")
     assert p0 == "/"
 }
+
+/// The addresses whose verdict is not `want`, as a JSON list, so one assert names every offender.
+priv fn private_misses(list: Vec<str>, want: bool) -> str {
+    let bad: Vec<str> = []
+    for i in 0..list.len() {
+        if caius.browse.private_host(list[i]) != want { bad.push(list[i].clone()) }
+    }
+    caius.jlist(bad)
+}
+
+priv fn page_says(url: str, who: str) -> str {
+    caius.browse.verdict_text(caius.browse.page(url, who, caius.browse.default_rule()))
+}
+
+priv fn part_says(page_url: str, url: str) -> str {
+    caius.browse.verdict_text(caius.browse.part(page_url, url, caius.browse.default_rule()))
+}
+
+test "private addresses are seen through every spelling" {
+    let inside: Vec<str> = [
+        "http://127.0.0.1", "http://localhost:3000", "http://2130706433", "http://0x7f.1",
+        "http://[::1]", "http://[::ffff:10.0.0.1]", "http://192.168.1.1", "http://169.254.169.254",
+        "http://100.64.0.1", "http://printer", "http://nas.local", "http://0.0.0.0",
+        "http://[fd00::1]", "http://[fe80::1]", "http://[::]", "http://[64:ff9b::7f00:1]",
+        "http://[2002:7f00:1::]", "http://172.16.0.1", "http://100.64.0.1:8080",
+    ]
+    assert caius.browse.private_misses(inside, true) == "[]"
+    // A name that *resolves* somewhere private slips through: the Rust crate resolves before it
+    // connects, and `std.sys.Net` in Blood 0.0.27 does not resolve names at all.
+    let outside: Vec<str> = ["https://example.com", "http://8.8.8.8", "http://[2606:4700::1111]",
+        "https://localhost.example.com", "http://172.32.0.1", "http://100.128.0.1",
+        "http://172.32.0.1.attacker.example", ""]
+    assert caius.browse.private_misses(outside, false) == "[]"
+}
+
+test "a public page cannot reach into the network" {
+    assert part_says("https://example.com", "http://192.168.1.1/reboot").starts_with("192.168.1.1 is in your own network")
+    assert part_says("http://localhost:3000", "http://localhost:3001/api") == "go:http://localhost:3001/api"
+    assert part_says("https://example.com", "file:///etc/passwd") == "A page may not read files."
+    assert part_says("https://example.com", "https://www.google-analytics.com/x.js").ends_with("follows people across sites.")
+    assert part_says("https://example.com", "https://notgoogle-analytics.com/x.js") == "go:https://notgoogle-analytics.com/x.js"
+    assert part_says("https://example.com", "data:text/plain,hi").starts_with("go:data:")
+    assert part_says("https://example.com", "ws://example.com/live") == "ws: is not loaded."
+}
+
+test "an agent asks before it opens something private" {
+    assert page_says("http://192.168.1.1/admin", "agent").starts_with("Open 192.168.1.1,")
+    assert page_says("http://192.168.1.1/admin", "person") == "go:http://192.168.1.1/admin"
+    assert page_says("https://example.com", "agent") == "go:https://example.com"
+    assert page_says("javascript:alert(1)", "person") == "Addresses that start with javascript: are not opened."
+    assert page_says("file:///etc/passwd", "person") == "This file is outside the project folder."
+    assert page_says("about:blank", "person") == "go:about:blank"
+    let allowed: caius.browse.Rule = caius.browse.Rule {
+        scripts: "own_apps",
+        script_hosts: [],
+        agent_private: ["localhost:5173"],
+        https_first: true,
+        block_trackers: true,
+        max_bytes: 25165824u64,
+        max_files: 400u64,
+        timeout_secs: 20u64,
+    }
+    assert caius.browse.verdict_text(caius.browse.page("http://localhost:5173", "agent", allowed)).starts_with("go:")
+    assert caius.browse.verdict_text(caius.browse.page("http://localhost:5174", "agent", allowed)).starts_with("Open ")
+}
+
+test "https comes first and the userinfo trick goes away" {
+    assert caius.browse.cleaned("http://example.com/a?b=1", true) == "https://example.com/a?b=1"
+    assert caius.browse.cleaned("http://example.com:8080/a", true) == "http://example.com:8080/a"
+    assert caius.browse.cleaned("http://127.0.0.1:5173", true) == "http://127.0.0.1:5173"
+    assert caius.browse.cleaned("https://bank.example@evil.example/", true) == "https://evil.example/"
+    assert caius.browse.cleaned("http://example.com/x", false) == "http://example.com/x"
+    assert caius.browse.place("http://127.0.0.1:8765/v1") == "127.0.0.1:8765"
+    assert caius.browse.url_scheme("data:text/html,x") == "data"
+    assert caius.browse.url_scheme("example.com:8080") == ""
+}
+
+test "scripts stay on the apps that are yours" {
+    let r: caius.browse.Rule = caius.browse.default_rule()
+    assert caius.browse.scripts_on("http://localhost:5173/app.js", r)
+    assert caius.browse.scripts_on("file:///home/me/site/index.html", r)
+    assert !caius.browse.scripts_on("https://news.example/front.js", r)
+    let on: caius.browse.Rule = caius.browse.Rule {
+        scripts: "on", script_hosts: [], agent_private: [], https_first: true, block_trackers: true,
+        max_bytes: 25165824u64, max_files: 400u64, timeout_secs: 20u64,
+    }
+    assert caius.browse.scripts_on("https://news.example/front.js", on)
+    let off: caius.browse.Rule = caius.browse.Rule {
+        scripts: "off", script_hosts: [], agent_private: [], https_first: true, block_trackers: true,
+        max_bytes: 25165824u64, max_files: 400u64, timeout_secs: 20u64,
+    }
+    assert !caius.browse.scripts_on("http://localhost:5173/app.js", off)
+    assert !caius.browse.is_tracker("https://notgoogle-analytics.com/x.js")
+    assert caius.browse.is_tracker("https://google-analytics.com/x.js")
+    assert caius.browse.is_tracker("https://cdn.doubleclick.net/y.js")
+}
+
+test "the address bar tells an address from a search" {
+    assert caius.browse.typed("localhost:5173", "https://duckduckgo.com/?q={q}") == "http://localhost:5173"
+    assert caius.browse.typed("example.com", "https://duckduckgo.com/?q={q}") == "https://example.com"
+    assert caius.browse.typed("127.0.0.1:3000", "https://duckduckgo.com/?q={q}") == "http://127.0.0.1:3000"
+    assert caius.browse.typed("https://example.com/a", "https://duckduckgo.com/?q={q}") == "https://example.com/a"
+    assert caius.browse.typed("best blood compiler", "https://duckduckgo.com/?q={q}") == "https://duckduckgo.com/?q=best+blood+compiler"
+    assert caius.browse.typed("caius 25%", "https://s.test/?q={q}") == "https://s.test/?q=caius+25%25"
+    assert caius.browse.typed("", "https://s.test/?q={q}") == ""
+    assert caius.browse.looks_like_host("nas.local")
+    assert !caius.browse.looks_like_host("nas.local site")
+    assert !caius.browse.looks_like_host("what is blood")
+}
+
+test "a page becomes text with its markup gone" {
+    let html: str = "<!doctype html><html><head><title>Doc</title><style>b{color:red}</style></head><body><h1>Title</h1><p>One &amp; two<script>steal()</script></p><ul><li>first</li><li>second</li></ul><p>line<br>break &nbsp; done</p></body></html>"
+    let text: str = caius.browse.read_text(html)
+    assert text.contains("Title")
+    assert text.contains("One & two")
+    assert text.contains("- first")
+    assert text.contains("- second")
+    assert text.contains("break done")
+    assert text.contains("line")
+    assert !text.contains("steal")
+    assert !text.contains("color:red")
+    assert !text.contains("Doc")
+    assert !text.contains("<")
+    assert caius.browse.read_text("<p>a<!-- hidden -->b</p>") == "ab"
+    assert caius.browse.read_text("no tags at all") == "no tags at all"
+    assert caius.browse.read_text("") == ""
+}
+
+test "page text is squeezed, clipped and fenced as data" {
+    assert caius.browse.squeeze("  a   b \t c  ") == "a b c"
+    assert caius.browse.squeeze("") == ""
+    assert caius.browse.clip("abcdef", 3u64).contains("3 more bytes")
+    assert caius.browse.clip("abc", 30u64) == "abc"
+    let f: str = caius.browse.fence("http://x/", "hello")
+    assert f.starts_with("---- begin page text: http://x/ ----")
+    assert f.ends_with("---- end page text ----")
+    assert caius.browse.aton("127.0.0.1").0
+    assert !caius.browse.aton("999.1.1.1").0
+    assert caius.browse.aton("127.0.0.1").1 == 127u64
+    assert caius.browse.aton("127.1").4 == 1u64
+    assert caius.browse.aton("10.1.2").2 == 1u64
+    assert caius.browse.aton("10.1.2").3 == 0u64
+    assert caius.browse.aton("0x7f.1").1 == 127u64
+    assert caius.browse.pow256(2u64) == 65536u64
+    assert caius.browse.in_list(caius.browse.trackers(), "doubleclick.net")
+}

@@ -1,0 +1,4 @@
+// Root build file. Everything Caius does lives in the Blood binary; this only packages it.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}

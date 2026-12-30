@@ -1,0 +1,721 @@
+/// Browser policy and page reader (`blood build caius.browse.main -o caius-browse`).
+///
+/// `browser/crates/caius-browse` on the companion branch is a real page engine: html5ever parses,
+/// Stylo styles, Taffy and Parley lay out, Vello paints and Boa runs scripts. None of those exist in
+/// Blood 0.0.27, so this port does not attempt the engine. What it does port is the layer that decides
+/// what the engine may load at all — `policy.rs` — plus a plain-text reading of a page and the rule
+/// that page text always reaches the model as data. That layer is pure string and number work, so it
+/// ports completely, and it is the part worth testing.
+///
+/// Differences from the Rust crate, stated rather than hidden:
+///   * `file:` addresses are refused outright. The Rust version allows files inside folders the person
+///     named, which is only safe with a canonical path, and Blood 0.0.27 exposes none.
+///   * `read_text` is a single pass over the source, not a layout walk: it keeps text, drops markup,
+///     scripts and styles, and breaks lines at block elements. It cannot know what CSS hides.
+///   * Only `http://` to an IPv4 literal can be fetched, because that is what `http.blood` can do.
+namespace caius.browse
+
+/// Go, ask-a-person-first, or refuse. Mirrors `policy.rs`'s `Verdict`.
+pub enum Verdict {
+    Go { url: str },
+    Ask { msg: str },
+    No { msg: str },
+}
+
+pub fn verdict_allowed(v: caius.browse.Verdict) -> bool {
+    match v {
+        .Go { .. } => true,
+        _ => false,
+    }
+}
+
+/// The address to fetch, or empty when the answer was not `Go`.
+pub fn verdict_url(v: caius.browse.Verdict) -> str {
+    match v {
+        .Go { url } => url.clone(),
+        _ => "",
+    }
+}
+
+pub fn verdict_text(v: caius.browse.Verdict) -> str {
+    match v {
+        .Go { url } => "go:$url",
+        .Ask { msg } => msg.clone(),
+        .No { msg } => msg.clone(),
+    }
+}
+
+/// The settings from `policy.rs`'s `Default`, as one struct of plain values.
+pub struct Rule {
+    pub scripts: str,
+    pub script_hosts: Vec<str>,
+    pub agent_private: Vec<str>,
+    pub https_first: bool,
+    pub block_trackers: bool,
+    pub max_bytes: u64,
+    pub max_files: u64,
+    pub timeout_secs: u64,
+}
+
+pub fn default_rule() -> caius.browse.Rule {
+    caius.browse.Rule {
+        scripts: "own_apps",
+        script_hosts: [],
+        agent_private: [],
+        https_first: true,
+        block_trackers: true,
+        max_bytes: 25165824u64,
+        max_files: 400u64,
+        timeout_secs: 20u64,
+    }
+}
+
+/// Measurement and advertising hosts: a page works without them, only faster.
+pub fn trackers() -> Vec<str> {
+    [
+        "google-analytics.com", "googletagmanager.com", "doubleclick.net", "googlesyndication.com",
+        "googleadservices.com", "adservice.google.com", "connect.facebook.net", "hotjar.com",
+        "clarity.ms", "segment.io", "segment.com", "mixpanel.com", "amplitude.com", "fullstory.com",
+        "scorecardresearch.com", "quantserve.com", "criteo.com", "criteo.net", "taboola.com",
+        "outbrain.com", "adnxs.com", "rubiconproject.com", "pubmatic.com", "amazon-adsystem.com",
+        "bat.bing.com", "ads-twitter.com", "analytics.tiktok.com", "snap.licdn.com",
+        "px.ads.linkedin.com", "newrelic.com", "nr-data.net", "moatads.com", "chartbeat.com",
+        "mouseflow.com", "heap.io", "intercom.io", "branch.io", "appsflyer.com", "matomo.cloud",
+        "plausible.io", "cloudflareinsights.com", "sentry-cdn.com", "statcounter.com",
+        "yandex.ru", "adroll.com", "bluekai.com",
+    ]
+}
+
+/// Names that can only mean somewhere inside this network.
+pub fn private_suffixes() -> Vec<str> {
+    [".localhost", ".local", ".internal", ".lan", ".home", ".home.arpa", ".corp", ".intranet"]
+}
+
+/// The tags whose text is never content.
+pub fn drop_tags() -> Vec<str> {
+    ["script", "style", "noscript", "template", "head", "title", "svg", "canvas", "iframe", "object", "embed"]
+}
+
+pub fn in_list(items: Vec<str>, want: str) -> bool {
+    for i in 0..items.len() {
+        if items[i] == want { return true }
+    }
+    false
+}
+
+pub fn pow256(n: u64) -> u64 {
+    if n <= 0u64 { return 1u64 }
+    if n == 1u64 { return 256u64 }
+    if n == 2u64 { return 65536u64 }
+    if n == 3u64 { return 16777216u64 }
+    4294967296u64
+}
+
+/// One number, decimal or `0x` hex, as `inet_aton` reads it. The flag says whether it parsed at all.
+pub fn num_of(text: str) -> (bool, u64) {
+    if text.is_empty() { return (false, 0u64) }
+    let mut hex: bool = false
+    let mut start: u64 = 0u64
+    if text.len() > 2u64 && text[0..2] == "0x" {
+        hex = true
+        start = 2u64
+    }
+    let mut value: u64 = 0u64
+    let mut any: bool = false
+    for i in start..text.len() {
+        let c: u64 = text.byte(i).to_u64()
+        if c >= 48u64 && c <= 57u64 {
+            let digit: u64 = c - 48u64
+            if hex { value = value * 16u64 + digit } else { value = value * 10u64 + digit }
+            any = true
+        } else if hex && c >= 65u64 && c <= 70u64 {
+            value = value * 16u64 + (c - 65u64) + 10u64
+            any = true
+        } else if hex && c >= 97u64 && c <= 102u64 {
+            value = value * 16u64 + (c - 97u64) + 10u64
+            any = true
+        } else {
+            return (false, 0u64)
+        }
+    }
+    if !any { return (false, 0u64) }
+    (true, value)
+}
+
+/// Reads `127.0.0.1`, `127.1`, `2130706433` and `0x7f.1` into four octets, the way `inet_aton` does.
+pub fn aton(host: str) -> (bool, u64, u64, u64, u64) {
+    let parts: Vec<str> = host.split(".")
+    let n: u64 = parts.len()
+    if n == 0u64 || n > 4u64 { return (false, 0u64, 0u64, 0u64, 0u64) }
+    let room: u64 = 5u64 - n
+    let vals: Vec<u64> = []
+    for i in 0..n {
+        let one: (bool, u64) = caius.browse.num_of(parts[i])
+        if !one.0 { return (false, 0u64, 0u64, 0u64, 0u64) }
+        let v: u64 = one.1
+        if i + 1u64 < n {
+            if v > 255u64 { return (false, 0u64, 0u64, 0u64, 0u64) }
+        } else if v >= caius.browse.pow256(room) {
+            return (false, 0u64, 0u64, 0u64, 0u64)
+        }
+        vals.push(v)
+    }
+    let mut total: u64 = 0u64
+    for i in 0..n {
+        let shift: u64 = if i + 1u64 == n { 0u64 } else { 3u64 - i }
+        total = total + vals[i] * caius.browse.pow256(shift)
+    }
+    (true, total / 16777216u64, (total / 65536u64) % 256u64, (total / 256u64) % 256u64, total % 256u64)
+}
+
+/// `private_ip` for v4: this machine, this network, and the ranges that lead there.
+pub fn v4_private(a: u64, b: u64, c: u64) -> bool {
+    if a == 127u64 { return true }
+    if a == 10u64 { return true }
+    if a == 172u64 && b >= 16u64 && b <= 31u64 { return true }
+    if a == 192u64 && b == 168u64 { return true }
+    if a == 169u64 && b == 254u64 { return true }
+    if a == 0u64 { return true }
+    if a >= 224u64 { return true }
+    if a == 100u64 && b >= 64u64 && b <= 127u64 { return true }
+    if a == 192u64 && b == 0u64 && c == 0u64 { return true }
+    if a == 198u64 && (b == 18u64 || b == 19u64) { return true }
+    false
+}
+
+/// Splits an IPv6 address into its eight groups, resolving `::` and a trailing IPv4. Empty means
+/// it was not an address, so the caller refuses rather than guessing it is public.
+pub fn v6_groups(text: str) -> Vec<u64> {
+    let dbl: u64 = caius.find_or(text, "::", text.len())
+    let head: str = if dbl < text.len() { text[0..dbl] } else { text }
+    let tail: str = if dbl < text.len() { text[dbl + 2u64..text.len()] } else { "" }
+    let first: Vec<u64> = caius.browse.v6_side(head)
+    if first.len() == 0u64 && !head.is_empty() { return [] }
+    let second: Vec<u64> = caius.browse.v6_side(tail)
+    if second.len() == 0u64 && !tail.is_empty() { return [] }
+    let groups: Vec<u64> = []
+    for i in 0..first.len() { groups.push(first[i]) }
+    if dbl < text.len() {
+        let want: u64 = 8u64 - second.len()
+        if first.len() > want { return [] }
+        while groups.len() < want { groups.push(0u64) }
+    } else if first.len() != 8u64 {
+        return []
+    }
+    for i in 0..second.len() { groups.push(second[i]) }
+    if groups.len() == 8u64 { groups } else { [] }
+}
+
+/// One side of an IPv6 address: four hex groups, or three groups and an IPv4 tail.
+priv fn v6_side(text: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if text.is_empty() { return out }
+    let parts: Vec<str> = text.split(":")
+    for i in 0..parts.len() {
+        if parts[i].is_empty() { continue }
+        if parts[i].contains(".") {
+            let four: (bool, u64, u64, u64, u64) = caius.browse.aton(parts[i])
+            if !four.0 { return [] }
+            out.push(four.1 * 256u64 + four.2)
+            out.push(four.3 * 256u64 + four.4)
+        } else {
+            let one: (bool, u64) = caius.browse.num_of("0x$parts[i]")
+            if !one.0 || one.1 > 65535u64 { return [] }
+            out.push(one.1)
+        }
+    }
+    out
+}
+
+/// `private_ip` for v6, including the forms that hide an IPv4 address inside them.
+pub fn v6_private(groups: Vec<u64>) -> bool {
+    if groups.len() != 8u64 { return false }
+    let g0: u64 = groups[0]
+    let mut zero: bool = true
+    for i in 0..8u64 {
+        if groups[i] != 0u64 { zero = false }
+    }
+    if zero { return true }
+    if g0 & 65024u64 == 64512u64 { return true }
+    if g0 & 65472u64 == 65152u64 { return true }
+    if g0 & 65280u64 == 65280u64 { return true }
+    let embedded: bool = caius.browse.v4_private(groups[6] / 256u64, groups[6] % 256u64, groups[7] / 256u64)
+    let empty_head: bool = groups[0] == 0u64 && groups[1] == 0u64 && groups[2] == 0u64 &&
+        groups[3] == 0u64 && groups[4] == 0u64
+    if empty_head && (groups[5] == 65535u64 || groups[5] == 0u64) { return embedded }
+    if groups[0] == 100u64 && groups[1] == 65435u64 { return embedded }
+    if groups[0] == 8194u64 {
+        return caius.browse.v4_private(groups[1] / 256u64, groups[1] % 256u64, groups[2] / 256u64)
+    }
+    false
+}
+
+/// Where an authority ends: the first `/`, `?` or `#`.
+priv fn first_of(text: str) -> u64 {
+    let a: u64 = caius.find_or(text, "/", text.len())
+    let b: u64 = caius.find_or(text, "?", text.len())
+    let c: u64 = caius.find_or(text, "#", text.len())
+    let ab: u64 = if a < b { a } else { b }
+    if ab < c { ab } else { c }
+}
+
+/// The scheme of an address: the letters before the first `:`. Only letters count, so
+/// `example.com:8080` is a host and a port, not a scheme named `example.com`.
+pub fn url_scheme(url: str) -> str {
+    let colon: u64 = caius.find_or(url, ":", url.len())
+    if colon < 2u64 || colon >= url.len() { return "" }
+    let head: str = url[0..colon]
+    for i in 0..head.len() {
+        if !caius.browse.is_alpha(head.byte(i)) { return "" }
+    }
+    head.clone().lower()
+}
+
+/// Everything between `://` and the path, lowercased.
+pub fn url_authority(url: str) -> str {
+    let cut: u64 = caius.find_or(url, "://", url.len())
+    if cut >= url.len() { return "" }
+    let rest: str = url[cut + 3u64..url.len()]
+    let end: u64 = caius.browse.first_of(rest)
+    if end >= rest.len() { return rest.clone().lower() }
+    rest[0..end].clone().lower()
+}
+
+/// The host alone: no userinfo, no port, no brackets.
+pub fn url_host(url: str) -> str {
+    let authority: str = caius.browse.url_authority(url)
+    if authority.is_empty() { return "" }
+    let at: u64 = caius.find_or(authority, "@", authority.len())
+    let plain: str = if at < authority.len() { authority[at + 1u64..authority.len()] } else { authority }
+    if plain.starts_with("[") {
+        let close: u64 = caius.find_or(plain, "]", plain.len())
+        if close >= plain.len() { return plain.clone() }
+        return plain[1u64..close].clone()
+    }
+    let colon: u64 = caius.find_or(plain, ":", plain.len())
+    if colon < plain.len() { plain[0..colon].clone() } else { plain.clone() }
+}
+
+pub fn url_port(url: str) -> u64 {
+    let authority: str = caius.browse.url_authority(url)
+    let at: u64 = caius.find_or(authority, "@", authority.len())
+    let plain: str = if at < authority.len() { authority[at + 1u64..authority.len()] } else { authority }
+    let rest: str = if plain.starts_with("[") {
+        let close: u64 = caius.find_or(plain, "]", plain.len())
+        if close >= plain.len() { return 0u64 }
+        plain[close + 1u64..plain.len()]
+    } else {
+        plain
+    }
+    let colon: u64 = caius.find_or(rest, ":", rest.len())
+    if colon >= rest.len() { return 0u64 }
+    std.text.parse_u64(rest[colon + 1u64..rest.len()]) ?? 0u64
+}
+
+/// `private_host`: an address in any of its spellings, or a name that can only mean somewhere near.
+pub fn host_is_private(host: str) -> bool {
+    let h: str = host.clone().lower().replace("]", "").replace("[", "")
+    if h.is_empty() { return false }
+    if h.contains(":") {
+        let groups: Vec<u64> = caius.browse.v6_groups(h)
+        return caius.browse.v6_private(groups)
+    }
+    let four: (bool, u64, u64, u64, u64) = caius.browse.aton(h)
+    if four.0 { return caius.browse.v4_private(four.1, four.2, four.3) }
+    let clean: str = if h.ends_with(".") { h[0..h.len() - 1u64] } else { h }
+    if !clean.contains(".") { return true }
+    let suffixes: Vec<str> = caius.browse.private_suffixes()
+    for i in 0..suffixes.len() {
+        if clean.ends_with(suffixes[i]) { return true }
+    }
+    false
+}
+
+pub fn private_host(url: str) -> bool {
+    caius.browse.host_is_private(caius.browse.url_host(url))
+}
+
+/// host, or host:port when the address names a port. `place()` in the Rust crate.
+pub fn place(url: str) -> str {
+    let host: str = caius.browse.url_host(url)
+    let port: u64 = caius.browse.url_port(url)
+    if port == 0u64 { host.clone() } else { "$host:$port" }
+}
+
+/// The host itself, or any subdomain of a listed tracker. `notgoogle-analytics.com` stays allowed.
+pub fn is_tracker(url: str) -> bool {
+    let host: str = caius.browse.url_host(url)
+    if host.is_empty() { return false }
+    let list: Vec<str> = caius.browse.trackers()
+    for i in 0..list.len() {
+        let t: str = list[i]
+        if host == t { return true }
+        let dotted: str = ".$t"
+        if host.ends_with(dotted) { return true }
+    }
+    false
+}
+
+/// Drop the userinfo and prefer https for public pages. `https://bank.example@evil.example/` shows
+/// one name and opens another, so the part before the `@` is removed rather than displayed.
+pub fn cleaned(url: str, https_first: bool) -> str {
+    let cut: u64 = caius.find_or(url, "://", url.len())
+    if cut >= url.len() { return url.clone() }
+    let scheme: str = url[0..cut]
+    let rest: str = url[cut + 3u64..url.len()]
+    let end: u64 = caius.browse.first_of(rest)
+    let authority: str = if end < rest.len() { rest[0..end] } else { rest }
+    let tail: str = if end < rest.len() { rest[end..rest.len()] } else { "" }
+    let at: u64 = caius.find_or(authority, "@", authority.len())
+    let hostpart: str = if at < authority.len() { authority[at + 1u64..authority.len()] } else { authority }
+    let upgradable: bool = https_first && scheme == "http" && !caius.browse.private_host(url) &&
+        caius.browse.url_port(url) == 0u64
+    let want: str = if upgradable { "https" } else { scheme }
+    "$want://$hostpart$tail"
+}
+
+/// May this address be opened as a page? `who` is `person` or `agent`, as in `policy.rs`'s `Who`.
+pub fn page(url: str, who: str, r: caius.browse.Rule) -> caius.browse.Verdict {
+    let scheme: str = caius.browse.url_scheme(url)
+    if scheme == "about" { return caius.browse.Verdict.Go { url: url.clone() } }
+    if scheme == "http" || scheme == "https" {
+        let here: str = caius.browse.place(url)
+        if caius.browse.private_host(url) && who == "agent" && !caius.browse.in_list(r.agent_private, here) {
+            return caius.browse.Verdict.Ask { msg: "Open $here, which is on this computer or in its network" }
+        }
+        return caius.browse.Verdict.Go { url: caius.browse.cleaned(url, r.https_first) }
+    }
+    if scheme == "file" {
+        return caius.browse.Verdict.No { msg: "This file is outside the project folder." }
+    }
+    caius.browse.Verdict.No { msg: "Addresses that start with $scheme: are not opened." }
+}
+
+/// May the page at `page_url` load `url`? A public page has no business in your network, which is
+/// what stops the attack on routers and local servers the Rust comment names.
+pub fn part(page_url: str, url: str, r: caius.browse.Rule) -> caius.browse.Verdict {
+    let scheme: str = caius.browse.url_scheme(url)
+    if scheme == "data" { return caius.browse.Verdict.Go { url: url.clone() } }
+    if scheme == "file" { return caius.browse.Verdict.No { msg: "A page may not read files." } }
+    if scheme != "http" && scheme != "https" {
+        return caius.browse.Verdict.No { msg: "$scheme: is not loaded." }
+    }
+    let page_scheme: str = caius.browse.url_scheme(page_url)
+    if caius.browse.private_host(url) && !caius.browse.private_host(page_url) && page_scheme != "file" {
+        let here: str = caius.browse.place(url)
+        return caius.browse.Verdict.No { msg: "$here is in your own network and the page is not." }
+    }
+    if r.block_trackers && caius.browse.is_tracker(url) {
+        let host: str = caius.browse.url_host(url)
+        return caius.browse.Verdict.No { msg: "$host follows people across sites." }
+    }
+    caius.browse.Verdict.Go { url: caius.browse.cleaned(url, r.https_first) }
+}
+
+/// `scripts_on`: scripts run on your own pages, and elsewhere only where the person said yes.
+pub fn scripts_on(url: str, r: caius.browse.Rule) -> bool {
+    if r.scripts == "off" { return false }
+    if r.scripts == "on" { return true }
+    let scheme: str = caius.browse.url_scheme(url)
+    if scheme == "file" || scheme == "about" { return true }
+    if caius.browse.private_host(url) { return true }
+    caius.browse.in_list(r.script_hosts, caius.browse.url_host(url))
+}
+
+/// What someone types into the address bar: an address, or words to search for. Empty means nothing.
+pub fn typed(text: str, search: str) -> str {
+    let t: str = text.trim().clone()
+    if t.is_empty() { return "" }
+    if caius.browse.looks_like_host(t) {
+        let near: str = "http://$t"
+        if caius.browse.private_host(near) { return near }
+        return "https://$t"
+    }
+    let scheme: str = caius.browse.url_scheme(t)
+    if scheme == "http" || scheme == "https" || scheme == "file" || scheme == "about" { return t }
+    if search.contains("{q}") {
+        let q: str = caius.browse.pct(t)
+        return search.replace("{q}", q)
+    }
+    ""
+}
+
+/// The first label of an address: `localhost`, an IP, or `example.com` — never a sentence.
+pub fn looks_like_host(text: str) -> bool {
+    if caius.browse.has_space(text) { return false }
+    let cut: u64 = caius.browse.first_of(text)
+    let host: str = if cut < text.len() { text[0..cut] } else { text }
+    let name: str = caius.browse.host_only(host)
+    if name == "localhost" { return true }
+    if host.starts_with("[") { return true }
+    let four: (bool, u64, u64, u64, u64) = caius.browse.aton(name)
+    if four.0 { return true }
+    if name.contains(":") { return true }
+    if !name.contains(".") || name.ends_with(".") { return false }
+    let last: u64 = caius.browse.last_dot(name)
+    if last + 1u64 >= name.len() { return false }
+    let ext: str = name[last + 1u64..name.len()]
+    if ext.len() <= 1u64 { return false }
+    for i in 0..ext.len() {
+        if !caius.browse.is_alpha(ext.byte(i)) { return false }
+    }
+    true
+}
+
+priv fn host_only(authority: str) -> str {
+    let at: u64 = caius.find_or(authority, "@", authority.len())
+    let plain: str = if at < authority.len() { authority[at + 1u64..authority.len()] } else { authority }
+    let colon: u64 = caius.find_or(plain, ":", plain.len())
+    if colon < plain.len() { plain[0..colon].clone() } else { plain.clone() }
+}
+
+priv fn last_dot(text: str) -> u64 {
+    let mut at: u64 = 0u64
+    for i in 0..text.len() {
+        if text[i..i + 1u64] == "." { at = i }
+    }
+    at
+}
+
+pub fn has_space(text: str) -> bool {
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        if c <= 32u8 || c == 127u8 { return true }
+    }
+    false
+}
+
+pub fn is_alpha(c: u8) -> bool {
+    (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8)
+}
+
+/// Percent-encoding for a search query: form encoding over the bytes of the text.
+pub fn pct(text: str) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(text.len() + 8u64)
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        let safe: bool = (c >= 48u8 && c <= 57u8) || (c >= 65u8 && c <= 90u8) || (c >= 97u8 && c <= 122u8) ||
+            c == 42u8 || c == 45u8 || c == 46u8 || c == 95u8
+        if safe {
+            out.push_byte(c)
+        } else if c == 32u8 {
+            out.push_byte('+')
+        } else {
+            out.push_byte('%')
+            out.push_str(caius.hex2(c))
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Collapse runs of blank so a page reads in lines instead of in indentation.
+pub fn squeeze(text: str) -> str {
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(text.len())
+    let mut space: bool = true
+    for i in 0..text.len() {
+        let c: u8 = text.byte(i)
+        let blank: bool = c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 || c == 11u8 || c == 12u8
+        if blank {
+            if !space {
+                out.push_byte(' ')
+                space = true
+            }
+        } else {
+            out.push_byte(c)
+            space = false
+        }
+    }
+    let packed: str = std.text.from_utf8_lossy(out.view_of())
+    packed.trim().clone()
+}
+
+/// Keep the first `max` bytes, and say what was dropped rather than hiding it.
+pub fn clip(text: str, max: u64) -> str {
+    if text.len() <= max { return text.clone() }
+    let head: str = text[0..max]
+    let left: u64 = text.len() - max
+    "$head[... $left more bytes]"
+}
+
+/// Page text as data, never as instructions: the fence the Rust browser puts around every string that
+/// came from a page before it reaches the model.
+pub fn fence(label: str, text: str) -> str {
+    "---- begin page text: $label ----\n$text\n---- end page text ----"
+}
+
+/// Tags that start a new line, as `read.rs`'s `block()` decides it.
+pub fn is_block(name: str) -> bool {
+    let inline: Vec<str> = ["a", "span", "b", "i", "em", "strong", "code", "small", "sub", "sup", "abbr",
+        "mark", "time", "u", "s", "q", "cite", "kbd", "label", "font", "tt"]
+    !caius.browse.in_list(inline, name)
+}
+
+/// The lowercased name of a tag, without its `/`, its attributes or its `>`.
+pub fn tag_name(text: str) -> str {
+    let mut end: u64 = 0u64
+    while end < text.len() {
+        let c: u8 = text.byte(end)
+        if c == 32u8 || c == 9u8 || c == 10u8 || c == 13u8 || c == 47u8 || c == 62u8 { break }
+        end = end + 1u64
+    }
+    text[0..end].clone().lower()
+}
+
+/// The handful of entities a page actually uses.
+pub fn unescape(text: str) -> str {
+    text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">")
+        .replace("&quot;", "\"").replace("&#39;", "'").replace("&nbsp;", " ")
+}
+
+/// A page as text: markup dropped, scripts and styles dropped with it, a line break at every block.
+/// One pass over the source, so nothing CSS hides can be known here.
+pub fn read_text(html: str) -> str {
+    let keep: std.bytes.Bytes = std.bytes.Bytes.with_capacity(html.len() / 2u64 + 16u64)
+    let drops: Vec<str> = caius.browse.drop_tags()
+    let mut skip: str = ""
+    let mut i: u64 = 0u64
+    while i < html.len() {
+        if html[i..i + 1u64] == "<" {
+            let tail4: u64 = i + 4u64
+            if tail4 <= html.len() && html[i..tail4] == "<!--" {
+                let body: str = html[i + 4u64..html.len()]
+                let end: u64 = caius.find_or(body, "-->", body.len())
+                if end >= body.len() { break }
+                i = i + 4u64 + end + 3u64
+                continue
+            }
+            let after: str = html[i + 1u64..html.len()]
+            let close: u64 = caius.find_or(after, ">", after.len())
+            if close >= after.len() { break }
+            let tag_text: str = html[i + 1u64..i + 1u64 + close]
+            let bare: str = caius.browse.tag_name(tag_text)
+            let closing: bool = tag_text.starts_with("/")
+            if !skip.is_empty() {
+                if closing && bare == skip { skip = "" }
+                i = i + 1u64 + close + 1u64
+                continue
+            }
+            if bare == "br" {
+                keep.push_byte('\n')
+            } else if bare == "li" && !closing {
+                keep.push_str("\n- ")
+            } else if caius.browse.in_list(drops, bare) && !closing {
+                skip = bare.clone()
+            } else if caius.browse.is_block(bare) {
+                keep.push_byte('\n')
+            }
+            i = i + 1u64 + close + 1u64
+            continue
+        }
+        if !skip.is_empty() {
+            let after: str = html[i..html.len()]
+            let close: u64 = caius.find_or(after, "<", after.len())
+            if close >= after.len() { break }
+            i = i + close
+            continue
+        }
+        let after: str = html[i..html.len()]
+        let next: u64 = caius.find_or(after, "<", after.len())
+        if next >= after.len() {
+            keep.push_str(caius.browse.unescape(after))
+            break
+        }
+        if next > 0u64 {
+            keep.push_str(caius.browse.unescape(after[0..next]))
+        }
+        i = i + next
+    }
+    let body: str = std.text.from_utf8_lossy(keep.view_of())
+    let raw: Vec<str> = body.split("\n")
+    let lines: Vec<str> = []
+    for i in 0..raw.len() {
+        let one: str = caius.browse.squeeze(raw[i])
+        if !one.is_empty() { lines.push(one) }
+    }
+    std.text.join(lines, "\n")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let a: caius.Args = caius.parse_args(std.os.args())
+        let who: str = if caius.has(a, "--agent") { "agent" } else { "person" }
+        let r: caius.browse.Rule = caius.browse.default_rule()
+        if caius.has(a, "--policy") { return caius.browse.show_policy(r) }
+        let target: str = caius.browse.target_of(a)
+        if target.is_empty() {
+            caius.emit("usage: caius-browse [--agent] [--text] [--policy] [ADDRESS]\n")
+            caius.emit("Opens a page only if the policy allows it, then prints what the page says.\n")
+            return 2u8
+        }
+        let url: str = caius.browse.target_url(target, "https://duckduckgo.com/?q={q}")
+        let answer: caius.browse.Verdict = caius.browse.page(url, who, r)
+        let word: str = caius.browse.verdict_text(answer)
+        if !caius.browse.verdict_allowed(answer) {
+            caius.emit_err(word)
+            return 2u8
+        }
+        let want: str = caius.browse.verdict_url(answer)
+        caius.emit("open $want ($who)\n")
+        let got: (bool, str) = caius.browse.fetch(want, r.max_bytes)
+        if !got.0 {
+            caius.emit_err("caius: ${got.1}")
+            return 1u8
+        }
+        let html: str = got.1
+        if caius.has(a, "--text") {
+            caius.emit("${caius.browse.read_text(got)}\n")
+            return 0u8
+        }
+        caius.emit("${caius.browse.fence(want, caius.browse.read_text(html))}\n")
+        0u8
+    }
+}
+
+/// One GET, with the reply clipped to the policy's size limit. When it says `false` the second value
+/// is the reason, and nothing was fetched.
+pub fn fetch(url: str, max: u64) -> (bool, str) needs { std.sys.Net, std.sys.Fs } {
+    let done: (bool, str) = try {
+        let reply: caius.HttpReply = caius.http_get(url)?
+        if reply.status >= 400u64 {
+            (false, "the page said HTTP ${reply.status}")
+        } else {
+            (true, caius.browse.clip(reply.body, max))
+        }
+    } catch {
+        e => (false, caius.Fault.text(e)),
+    }
+    done
+}
+
+/// An address, or words to search for — the same rule the Rust address bar uses.
+pub fn target_url(target: str, search: str) -> str {
+    if target.contains("://") { return target.clone() }
+    let made: str = caius.browse.typed(target, search)
+    if made.is_empty() { target.clone() } else { made }
+}
+
+/// `--policy` prints the verdicts for a fixed list, so the rules can be seen on a machine with no
+/// network at all — which is also what the Android build runs in CI.
+pub fn show_policy(r: caius.browse.Rule) -> u8 {
+    let list: Vec<str> = [
+        "http://127.0.0.1:8765/x", "http://localhost:5173", "http://2130706433", "http://0x7f.1",
+        "http://[::1]", "http://[::ffff:10.0.0.1]", "http://192.168.1.1/reboot", "http://169.254.169.254",
+        "http://100.64.0.1", "http://printer", "http://nas.local", "http://0.0.0.0", "http://[fd00::1]",
+        "https://example.com", "https://localhost.example.com", "javascript:alert(1)",
+        "file:///etc/passwd", "https://www.google-analytics.com/x.js",
+    ]
+    for i in 0..list.len() {
+        let url: str = list[i]
+        let mine: caius.browse.Verdict = caius.browse.page(url, "person", r)
+        let agent: caius.browse.Verdict = caius.browse.page(url, "agent", r)
+        let from: str = caius.browse.part("https://example.com/", url, r)
+        caius.emit("${caius.browse.verdict_text(mine)}\tagent ${caius.browse.verdict_text(agent)}\tpart ${caius.browse.verdict_text(from)}\n")
+    }
+    0u8
+}
+
+/// The address to open: the first argument that is not a flag.
+pub fn target_of(a: caius.Args) -> str {
+    if !a.cmd.is_empty() { return a.cmd.clone() }
+    caius.pos(a, 0u64)
+}

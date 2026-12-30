@@ -121,6 +121,89 @@ jobs:
       # blood/desktop.blood mirrors rust/apps/caius-app: one ClientMsg at a time, the artifact
       # policy, and an https-only link check. Build it, then drive it over loopback like the window
       # would, since Blood has no webview to open.
+      # blood/browse.blood ports browser/crates/caius-browse/src/policy.rs and the page reader.
+      - name: Build the browser policy tool
+        working-directory: blood
+        run: |
+          set +e
+          blood build caius.browse.main -o "$RUNNER_TEMP/blood-check/caius-browse" > "$RUNNER_TEMP/blood-check/browse-build.txt" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/blood-check/browse-build.txt"
+          exit $status
+
+      - name: Report the browser build diagnostics
+        if: failure()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-check/browse-build.txt
+          label: blood browse build
+
+      - name: Read a page through the browser policy
+        run: |
+          {
+            bin="$RUNNER_TEMP/blood-check/caius-browse"
+            if [ -d "$bin" ]; then bin="$(find "$bin" -type f -perm -u+x | head -n 1)"; fi
+            if [ ! -x "$bin" ]; then
+              echo "::error::the browser build produced no executable"
+              ls -lR "$RUNNER_TEMP/blood-check" || true
+              exit 1
+            fi
+            site="$RUNNER_TEMP/blood-check/site"
+            mkdir -p "$site"
+            printf '%s\n' '<!doctype html><html><head><title>Doc</title><style>p{color:red}</style></head><body><h1>Heading</h1><p>One &amp; two<script>fetch("http://169.254.169.254")</script></p><ul><li>first</li><li>second</li></ul></body></html>' > "$site/page.html"
+            (cd "$site" && python3 -m http.server 8799 --bind 127.0.0.1 > "$RUNNER_TEMP/blood-check/browse-server.log" 2>&1 &)
+            fail=0
+            pass() { echo "ok    $1"; }
+            miss() { echo "FAIL  $1: $2"; fail=1; }
+            want() {
+              case "$2" in
+                *"$3"*) pass "$1" ;;
+                *) miss "$1" "$2" ;;
+              esac
+            }
+            refuse() {
+              name="$1"; shift
+              out="$("$@" 2>&1)"; code=$?
+              if [ $code -eq 2 ]; then pass "$name"; else miss "$name (exit $code)" "$out"; fi
+            }
+            out="$("$bin" --text "http://127.0.0.1:8799/page.html" 2>&1)"
+            want "reads a page as text: headings" "$out" "Heading"
+            want "reads a page as text: entities" "$out" "One & two"
+            want "reads a page as text: list items" "$out" "- first"
+            case "$out" in
+              *"<p>"*|*"color:red"*|*fetch*) miss "drops markup, styles and scripts" "$out" ;;
+              *) pass "drops markup, styles and scripts" ;;
+            esac
+            out="$("$bin" "http://127.0.0.1:8799/page.html" 2>&1)"
+            want "page text is fenced as data" "$out" "begin page text:"
+            out="$("$bin" --agent "http://127.0.0.1:8799/page.html" 2>&1)"; code=$?
+            if [ $code -eq 2 ]; then want "an agent must ask before a local page" "$out" "on this computer or in its network"; else miss "an agent must ask before a local page" "exit $code: $out"; fi
+            refuse "javascript: refused" "$bin" "javascript:alert(1)"
+            refuse "file: refused" "$bin" "file:///etc/passwd"
+            out="$("$bin" --policy 2>&1)"
+            want "the policy table names the metadata address" "$out" "169.254.169.254"
+            want "the policy table names a tracker" "$out" "google-analytics"
+            want "the policy table asks for the agent" "$out" "Open "
+            pkill -f "http.server 8799" 2>/dev/null || true
+            echo "--- server log"
+            cat "$RUNNER_TEMP/blood-check/browse-server.log" 2>/dev/null || true
+            echo "--- checks complete (fail=$fail)"
+            exit $fail
+          } > "$RUNNER_TEMP/blood-check/browse-smoke.txt" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/blood-check/browse-smoke.txt"
+          exit $status
+
+      - name: Publish the browser smoke run
+        if: always()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-check/browse-smoke.txt
+          label: blood browse smoke
+          level: notice
+          conclusion: success
+
       - name: Build the desktop shell
         working-directory: blood
         run: |

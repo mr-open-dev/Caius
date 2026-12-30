@@ -1,0 +1,8 @@
+/// Blood port of Caius: local-first chat and code assistant CLI, daemon and web console.
+///
+/// `blood build caius.main -o ./caius-blood` builds the CLI; `blood build caius.web.main -o ./caius-web`
+/// builds the small web console. `caps` is omitted so the local binaries may provide `std.sys.Host`.
+Package {
+    name: "caius_blood"
+    entry: "caius.main"
+}

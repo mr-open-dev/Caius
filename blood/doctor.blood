@@ -1,0 +1,52 @@
+/// `caius doctor`: checks the local setup and reports what is ready.
+namespace caius
+
+pub fn doctor_entry() -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } {
+    try {
+        run_doctor()
+    } catch {
+        e => {
+            emit_err("caius: ${Fault.text(e)}")
+            1u8
+        }
+    }
+}
+
+pub fn run_doctor() -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } fails { Fault } {
+    let bad: bool = false
+    ensure_dirs()
+    emit("ok    config    ${config_dir()}/caius-state.json\n")
+    emit("note  keychain  env-var keys (--key-env) are used by the Blood port\n")
+    let git_ok: bool = file_exists("/usr/bin/git") || file_exists("/bin/git")
+    if git_ok {
+        emit("ok    git       found\n")
+    } else {
+        emit("note  git       not found; undo falls back to file copies\n")
+    }
+    emit("note  sandbox   local-first, file based\n")
+    let ep: str = endpoint_path()
+    let daemon_up: bool = file_exists(ep)
+    if daemon_up {
+        emit("ok    daemon    running\n")
+    } else {
+        bad = true
+        emit("FAIL  daemon    not running (start it with `caius serve`)\n")
+    }
+    let s: State = load_state()
+    if s.default_provider.is_empty() {
+        bad = true
+        emit("FAIL  provider  none set up. Example: caius provider add local --kind ollama --url http://127.0.0.1:11434 --model <name>\n")
+        return if bad { 1u8 } else { 0u8 }
+    }
+    let p: Provider = resolve_provider(s, "")
+    let reply: str = chat_request(p, p.model, "Say ok.")
+    if reply.is_empty() {
+        bad = true
+        emit("FAIL  provider  ${p.name} / ${p.model} gave an empty reply\n")
+    } else {
+        emit("ok    provider  ${p.name} / ${p.model} answered\n")
+    }
+    if bad { 1u8 } else { 0u8 }
+}

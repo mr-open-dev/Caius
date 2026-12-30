@@ -1,0 +1,88 @@
+/// Caius ported to Blood: command-line entry point.
+namespace caius
+
+pub const VERSION: str = "caius 0.1.0 (blood)"
+
+pub fn help_text() -> str {
+    let lines: Vec<str> = [
+        "One assistant for chat and code, on your own computer. (Blood port)",
+        "",
+        "Usage: caius [OPTIONS] [PROMPT]",
+        "       caius <COMMAND> [ARGS]",
+        "",
+        "Start options:",
+        "  -p, --print            Print the answer and exit. Never waits for approval.",
+        "      --output FORMAT    Output format for --print: text or json",
+        "      --continue         Continue the last session",
+        "      --resume ID        Open a session by id",
+        "      --chat             Conversation only; no access to this folder",
+        "      --incognito        Do not read or write memory",
+        "  -C, --cwd DIR          Folder to work in",
+        "      --project NAME     Use a project by name or id",
+        "      --provider NAME    Provider for this session (requires --model)",
+        "      --model NAME       Model for this session (requires --provider)",
+        "      --remote NAME      Drive a paired computer instead of this one",
+        "",
+        "Commands:",
+        "  serve                  Run the daemon in the foreground",
+        "  stop                   Stop the daemon",
+        "  doctor                 Check the setup",
+        "  provider               Model providers (list|add|omniroute|test|models)",
+        "  mcp                    MCP servers (list|add|import|enable|disable|tool|restart|remove)",
+        "  skill                  Skills (list|add|enable|disable|remove)",
+        "  memory                 What Caius remembers (list|search|add|edit|pin|unpin|forget)",
+        "  decision               Recorded choices (list|add)",
+        "  project                Projects with instructions and files (list|create|add-file|delete)",
+        "  device                 Devices allowed to control this computer (pair|list|revoke)",
+        "  remote                 Use this machine as a remote control (pair)",
+        "  routine                Scheduled tasks (add|list|enable|disable|run|history)",
+        "  session                Sessions (list|show|delete)",
+        "  artifact               Documents Caius made (list|save|preview)",
+        "  trust PATH             Trust a folder, so auto may run its builds and tests",
+        "  usage                  Tokens and cost of the last 30 days",
+        "  export DIR             Save everything as JSON and Markdown",
+        "",
+        "Environment:",
+        "  CAIUS_HOME             Put config, data and logs under one folder",
+        "",
+        "Exit codes:",
+        "  0  done",
+        "  1  error",
+        "  2  wrong usage",
+    ]
+    "${std.text.join(lines, "\n")}\n"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let a: Args = parse_args(std.os.args())
+        if has(a, "-V") || has(a, "--version") {
+            emit("${VERSION}\n")
+            return 0u8
+        }
+        if has(a, "-h") || has(a, "--help") || a.cmd == "help" {
+            emit(help_text())
+            return 0u8
+        }
+        let cmd: str = a.cmd
+        if cmd.is_empty() { return start_entry(a) }
+        if !is_command(cmd) { return start_entry(a) }
+        if cmd == "serve" { return serve_entry() }
+        if cmd == "stop" { return run_stop() }
+        if cmd == "doctor" { return doctor_entry() }
+        if cmd == "help" {
+            emit(help_text())
+            return 0u8
+        }
+        if cmd == "__sandbox" {
+            fail_missing_sandbox()
+            return 2u8
+        }
+        execute(a)
+    }
+}
+
+/// `__sandbox` is an internal Rust entry point; the Blood port has no sandbox yet.
+pub fn fail_missing_sandbox() needs { std.sys.Stdio } {
+    emit_err("caius: the sandbox helper is not part of the Blood port")
+}

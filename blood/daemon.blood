@@ -1,0 +1,124 @@
+/// Local daemon (`caius serve` / `caius stop`) over a loopback TCP control socket.
+namespace caius
+
+pub fn endpoint_doc() -> std.json.Doc fails { Fault } {
+    parse_json(read_file(endpoint_path()))
+}
+
+pub fn daemon_port() -> u64 fails { Fault } {
+    let doc: std.json.Doc = endpoint_doc()
+    doc_u64(doc.root(), "port")
+}
+
+pub fn run_serve() -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } fails { Fault } {
+    ensure_dirs()
+    let opts: std.sys.ListenOptions = std.sys.ListenOptions {
+        reuse_addr: true,
+        reuse_port: false,
+        backlog: 128,
+        v6_only: .None,
+    }
+    let listener: std.os.Fd = try {
+        std.sys.Net.listen(std.sys.SocketAddr.localhost(0u16), opts)?
+    } catch {
+        std.sys.IoError { .. } => fail Fault.Io { msg: "cannot bind the daemon socket" },
+    }
+    let port: u16 = try {
+        std.sys.Net.local_port(listener)?
+    } catch {
+        std.sys.IoError { .. } => fail Fault.Io { msg: "cannot read the daemon port" },
+    }
+    write_file(endpoint_path(), jobj([
+        ju64_field("port", port.to_u64()),
+        jstr_field("token", "caius-blood"),
+        jstr_field("version", "0.1.0"),
+    ]))
+    emit("caius daemon listening on 127.0.0.1:${port.to_u64()}\n")
+    loop {
+        let fd: std.os.Fd = try {
+            std.sys.Net.accept(listener)?
+        } catch {
+            std.sys.IoError { .. } => fail Fault.Io { msg: "accept failed" },
+        }
+        let buf: std.bytes.Bytes = std.bytes.Bytes.new()
+        let _got: bool = try {
+            let n: u64 = std.sys.Net.recv_upto(fd, mut buf, 4096u64)?
+            n > 0u64
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        let text: str = std.text.from_utf8_lossy(buf.view_of())
+        let shutdown: bool = text.contains("shutdown")
+        let body: str = "{\"ok\":true}\n"
+        let resp: str = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n$body"
+        let _sent: bool = try {
+            std.sys.Net.send(fd, bytes_of(resp))?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        std.sys.Net.close_quiet(move fd)
+        if shutdown { break }
+    }
+    std.sys.Net.close_quiet(move listener)
+    try {
+        std.sys.Fs.remove(endpoint_path())?
+    } catch {
+        std.sys.IoError { .. } => {},
+    }
+    0u8
+}
+
+pub fn run_stop() -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } {
+    if !file_exists(endpoint_path()) {
+        emit("The daemon is not running.\n")
+        return 0u8
+    }
+    try {
+        let port: u64 = daemon_port()
+        let addr: std.sys.SocketAddr = std.sys.SocketAddr.localhost(port.to_u16())
+        let fd: std.os.Fd = try {
+            std.sys.Net.connect(addr, .None)?
+        } catch {
+            std.sys.IoError { .. } => fail Fault.Io { msg: "cannot reach the daemon" },
+        }
+        let _sent: bool = try {
+            std.sys.Net.send(fd, bytes_of("{\"cmd\":\"shutdown\"}\n"))?
+            true
+        } catch {
+            std.sys.IoError { .. } => false,
+        }
+        std.sys.Net.close_quiet(move fd)
+        try {
+            std.sys.Fs.remove(endpoint_path())?
+        } catch {
+            std.sys.IoError { .. } => {},
+        }
+        emit("Stopped.\n")
+        0u8
+    } catch {
+        _ => {
+            try {
+                std.sys.Fs.remove(endpoint_path())?
+            } catch {
+                std.sys.IoError { .. } => {},
+            }
+            emit("The daemon is not running.\n")
+            0u8
+        },
+    }
+}
+
+pub fn serve_entry() -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } {
+    try {
+        run_serve()
+    } catch {
+        e => {
+            emit_err("caius: ${Fault.text(e)}")
+            1u8
+        }
+    }
+}

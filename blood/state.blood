@@ -1,0 +1,191 @@
+/// Local-first persistent state under CAIUS_HOME, config, data and logs paths.
+namespace caius
+
+pub struct State {
+    pub providers: Vec<str>,
+    pub default_provider: str,
+    pub default_model: str,
+    pub next_id: u64,
+    pub sessions: Vec<str>,
+    pub memories: Vec<str>,
+    pub decisions: Vec<str>,
+    pub projects: Vec<str>,
+    pub mcps: Vec<str>,
+    pub skills: Vec<str>,
+    pub devices: Vec<str>,
+    pub routines: Vec<str>,
+    pub artifacts: Vec<str>,
+    pub trusts: Vec<str>,
+    pub usage: Vec<str>,
+}
+
+pub fn home_dir() -> str needs { std.sys.Env } {
+    match std.sys.Env.var("CAIUS_HOME") {
+        .Some(h) => h,
+        .None => match std.sys.Env.var("HOME") {
+            .Some(h) => "$h/.config/caius",
+            .None => ".caius",
+        },
+    }
+}
+
+pub fn config_dir() -> str needs { std.sys.Env } {
+    "${home_dir()}/config"
+}
+
+pub fn data_dir() -> str needs { std.sys.Env } {
+    "${home_dir()}/data"
+}
+
+pub fn logs_dir() -> str needs { std.sys.Env } {
+    "${home_dir()}/logs"
+}
+
+pub fn state_path() -> str needs { std.sys.Env } {
+    "${data_dir()}/caius-state.json"
+}
+
+pub fn endpoint_path() -> str needs { std.sys.Env } {
+    "${data_dir()}/daemon.json"
+}
+
+pub fn ensure_dirs() needs { std.sys.Env, std.sys.Fs } fails { Fault } {
+    make_dir(config_dir())
+    make_dir(data_dir())
+    make_dir(logs_dir())
+}
+
+pub fn empty_state_json() -> str {
+    jobj([
+        jfield("providers", "[]"),
+        jstr_field("default_provider", ""),
+        jstr_field("default_model", ""),
+        ju64_field("next_id", 1),
+        jfield("sessions", "[]"),
+        jfield("memories", "[]"),
+        jfield("decisions", "[]"),
+        jfield("projects", "[]"),
+        jfield("mcps", "[]"),
+        jfield("skills", "[]"),
+        jfield("devices", "[]"),
+        jfield("routines", "[]"),
+        jfield("artifacts", "[]"),
+        jfield("trusts", "[]"),
+        jfield("usage", "[]"),
+    ])
+}
+
+pub fn state_encode(s: State) -> str {
+    jobj([
+        jfield("providers", jlist(s.providers)),
+        jstr_field("default_provider", s.default_provider),
+        jstr_field("default_model", s.default_model),
+        ju64_field("next_id", s.next_id),
+        jfield("sessions", jlist(s.sessions)),
+        jfield("memories", jlist(s.memories)),
+        jfield("decisions", jlist(s.decisions)),
+        jfield("projects", jlist(s.projects)),
+        jfield("mcps", jlist(s.mcps)),
+        jfield("skills", jlist(s.skills)),
+        jfield("devices", jlist(s.devices)),
+        jfield("routines", jlist(s.routines)),
+        jfield("artifacts", jlist(s.artifacts)),
+        jfield("trusts", jlist(s.trusts)),
+        jfield("usage", jlist(s.usage)),
+    ])
+}
+
+pub fn load_state() -> State needs { std.sys.Env, std.sys.Fs } fails { Fault } {
+    let path: str = state_path()
+    let text: str = try {
+        read_file(path)
+    } catch {
+        Fault.Io { .. } => empty_state_json(),
+        Fault.BadJson { .. } => empty_state_json(),
+    }
+    let doc: std.json.Doc = parse_json(text)
+    let root: std.json.DocNode = doc.root()
+    State {
+        providers: doc_array(root, "providers"),
+        default_provider: doc_str(root, "default_provider"),
+        default_model: doc_str(root, "default_model"),
+        next_id: doc_u64(root, "next_id"),
+        sessions: doc_array(root, "sessions"),
+        memories: doc_array(root, "memories"),
+        decisions: doc_array(root, "decisions"),
+        projects: doc_array(root, "projects"),
+        mcps: doc_array(root, "mcps"),
+        skills: doc_array(root, "skills"),
+        devices: doc_array(root, "devices"),
+        routines: doc_array(root, "routines"),
+        artifacts: doc_array(root, "artifacts"),
+        trusts: doc_array(root, "trusts"),
+        usage: doc_array(root, "usage"),
+    }
+}
+
+pub fn save_state(s: State) needs { std.sys.Env, std.sys.Fs } fails { Fault } {
+    ensure_dirs()
+    write_file(state_path(), state_encode(s))
+}
+
+/// Allocates a short monotonic id for a new record and advances the counter.
+pub fn alloc_id(mut s: State) -> str {
+    let n: u64 = s.next_id
+    s.next_id = n + 1u64
+    "id-$n"
+}
+
+/// Reads one string field from a stored JSON item; empty when malformed.
+pub fn doc_field_of(item: str, key: str) -> str {
+    let doc: std.json.Doc = try {
+        parse_json(item)
+    } catch {
+        Fault.BadJson { .. } => return "",
+    }
+    doc_str(doc.root(), key)
+}
+
+/// Finds a JSON object in `items` whose `key` field equals `value`.
+pub fn find_item(items: Vec<str>, key: str, value: str) -> Option<str> {
+    for i in 0..items.len() {
+        if doc_field_of(items[i], key) == value { return .Some(items[i].clone()) }
+    }
+    .None
+}
+
+/// Replaces the item matching `key == value`, or appends it when absent.
+pub fn upsert_item(mut items: Vec<str>, key: str, value: str, item: str) {
+    for i in 0..items.len() {
+        if doc_field_of(items[i], key) == value {
+            items[i] = item
+            return
+        }
+    }
+    items.push(item.clone())
+}
+
+/// Removes every item whose `key` field equals `value`; returns the kept items.
+pub fn remove_item(items: Vec<str>, key: str, value: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..items.len() {
+        if doc_field_of(items[i], key) != value { out.push(items[i].clone()) }
+    }
+    out
+}
+
+/// Appends a line to the run log, ignoring I/O errors.
+pub fn log_line(line: str) needs { std.sys.Env, std.sys.Fs } {
+    let path: str = "${logs_dir()}/caius.log"
+    let prefix: str = try {
+        read_file(path)
+    } catch {
+        Fault.Io { .. } => "",
+        Fault.BadJson { .. } => "",
+    }
+    try {
+        write_file(path, "$prefix$line\n")
+    } catch {
+        Fault.Io { .. } => {},
+    }
+}

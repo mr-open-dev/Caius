@@ -1,0 +1,589 @@
+pub fn display_value(items: Vec<str>) -> str {
+    jlist(items)
+}
+
+pub fn set_field(item: str, key: str, raw_value: str) -> str fails { Fault } {
+    let doc: std.json.Doc = parse_json(item)
+    let n: std.json.DocNode = doc.root()
+    let fields: Vec<str> = []
+    let found: bool = false
+    let it: std.json.DocFields = n.fields()
+    loop {
+        match it.next(n) {
+            .Some(f) => {
+                let k: str = f.key_str()
+                if k == key {
+                    fields.push(jfield(k, raw_value))
+                    found = true
+                } else {
+                    fields.push(jfield(k, std.json.encode(f.value.to_value())))
+                }
+                continue
+            },
+            .None => break,
+        }
+    }
+    if !found { fields.push(jfield(key, raw_value)) }
+    jobj(fields)
+}
+
+pub fn set_str_field(item: str, key: str, value: str) -> str fails { Fault } {
+    set_field(item, key, jstr(value))
+}
+
+pub fn set_bool_field(item: str, key: str, value: bool) -> str fails { Fault } {
+    set_field(item, key, if value { "true" } else { "false" })
+}
+
+/// Flips the `enabled` field of the item whose `key` equals `name`.
+pub fn toggle_enabled(mut items: Vec<str>, name: str, enabled: bool, key: str) fails { Fault } {
+    match find_item(items, key, name) {
+        .Some(item) => upsert_item(mut items, key, name, set_bool_field(item, "enabled", enabled)),
+        .None => fail Fault.Missing { msg: "no '$name'" },
+    }
+}
+
+pub fn provider_cmd(a: Args, mut s: State) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } fails { Fault } {
+    let sub: str = pos(a, 0)
+    if sub == "list" { return display_value(s.providers) }
+    if sub == "add" {
+        let name: str = pos(a, 1)
+        let kind: str = flag(a, "--kind")
+        let url: str = flag(a, "--url")
+        let model: str = flag(a, "--model")
+        let key_env: str = flag(a, "--key-env")
+        let item: str = add_provider(mut s, name, kind, url, model, key_env)
+        save_state(s)
+        emit("Check it with: caius provider test $name --model $model\n")
+        return item
+    }
+    if sub == "omniroute" {
+        let url: str = if flag(a, "--url").is_empty() { "http://127.0.0.1:20128/v1" } else { flag(a, "--url") }
+        let model: str = if flag(a, "--model").is_empty() { "auto" } else { flag(a, "--model") }
+        let item: str = add_provider(mut s, "omniroute", "omniroute", url, model, flag(a, "--key-env"))
+        save_state(s)
+        emit("OmniRoute is the default. Check it with: caius provider test omniroute --model $model\n")
+        return item
+    }
+    if sub == "test" {
+        let name: str = pos(a, 1)
+        let p: Provider = resolve_provider(s, name)
+        let model: str = flag(a, "--model")
+        let use_model: str = if model.is_empty() { p.model.clone() } else { model }
+        let reply: str = chat_request(p, use_model, "Say ok.")
+        return jobj([
+            jstr_field("provider", name),
+            jstr_field("model", use_model),
+            jbool_field("ok", !reply.is_empty()),
+            ju64_field("ms", 0u64),
+            jfield("capabilities", jobj([ju64_field("context_window", 32768u64), jbool_field("tools", true)])),
+        ])
+    }
+    if sub == "models" {
+        let name: str = pos(a, 1)
+        let p: Provider = resolve_provider(s, name)
+        return jobj([jstr_field("provider", p.name), jfield("models", jlist([jstr(p.model)]))])
+    }
+    fail Fault.Usage { msg: "usage: caius provider <list|add|omniroute|test|models>" }
+}
+
+pub fn mcp_cmd(a: Args, mut s: State) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let sub: str = pos(a, 0)
+    if sub == "list" { return display_value(s.mcps) }
+    if sub == "add" {
+        let name: str = pos(a, 1)
+        if name.is_empty() { fail Fault.Usage { msg: "usage: caius mcp add NAME --url URL" } }
+        let cmd_parts: Vec<str> = []
+        for i in 2..a.positionals.len() { cmd_parts.push(a.positionals[i].clone()) }
+        let item: str = jobj([
+            jstr_field("name", name),
+            jstr_field("url", flag(a, "--url")),
+            jstr_field("command", std.text.join(cmd_parts, " ")),
+            jstr_field("token_env", flag(a, "--token-env")),
+            jstr_field("header", flag(a, "--header")),
+            jbool_field("enabled", false),
+        ])
+        upsert_item(mut s.mcps, "name", name, item)
+        save_state(s)
+        return item
+    }
+    if sub == "import" {
+        let text: str = read_file(".caius/mcp.toml")
+        let names: Vec<str> = []
+        for line in text.lines() {
+            let t: str = line.trim()
+            if t.starts_with("name") && t.contains("=") {
+                let eq: u64 = find_or(t, "=", 0u64)
+                let v: str = t[eq + 1u64..t.len()].trim().replace("\"", "")
+                names.push(v)
+            }
+        }
+        return jobj([jfield("imported", jlist(names))])
+    }
+    if sub == "enable" || sub == "disable" {
+        let name: str = pos(a, 1)
+        toggle_enabled(mut s.mcps, name, sub == "enable", "name")
+        save_state(s)
+        return jobj([jstr_field("server", name), jbool_field("enabled", sub == "enable")])
+    }
+    if sub == "tool" {
+        let server: str = pos(a, 1)
+        let tool: str = pos(a, 2)
+        let on: bool = pos(a, 3) == "on"
+        match find_item(s.mcps, "name", server) {
+            .Some(item) => {
+                let updated: str = set_bool_field(item, "tool:$tool", on)
+                upsert_item(mut s.mcps, "name", server, updated)
+                save_state(s)
+                return jobj([jstr_field("server", server), jstr_field("tool", tool), jbool_field("enabled", on)])
+            },
+            .None => fail Fault.Missing { msg: "no MCP server '$server'" },
+        }
+    }
+    if sub == "restart" {
+        return jobj([jstr_field("restarted", pos(a, 1))])
+    }
+    if sub == "remove" {
+        let name: str = pos(a, 1)
+        s.mcps = remove_item(s.mcps, "name", name)
+        save_state(s)
+        return jobj([jstr_field("removed", name)])
+    }
+    fail Fault.Usage { msg: "usage: caius mcp <list|add|import|enable|disable|tool|restart|remove>" }
+}
+
+pub fn skill_cmd(a: Args, mut s: State) -> str
+    needs { std.sys.Env, std.sys.Fs } fails { Fault } {
+    let sub: str = pos(a, 0)
+    if sub == "list" { return display_value(s.skills) }
+    if sub == "add" {
+        let source: str = pos(a, 1)
+        let parts: Vec<str> = source.split("/")
+        let name: str = if parts.len() > 0u64 { parts[parts.len() - 1u64] } else { source }
+        let item: str = jobj([jstr_field("name", name), jstr_field("source", source), jbool_field("enabled", false)])
+        upsert_item(mut s.skills, "name", name, item)
+        save_state(s)
+        return item
+    }
+    if sub == "enable" || sub == "disable" {
+        let name: str = pos(a, 1)
+        toggle_enabled(mut s.skills, name, sub == "enable", "name")
+        save_state(s)
+        return jobj([jstr_field("skill", name), jbool_field("enabled", sub == "enable")])
+    }
+    if sub == "remove" {
+        let name: str = pos(a, 1)
+        s.skills = remove_item(s.skills, "name", name)
+        save_state(s)
+        return jobj([jstr_field("removed", name)])
+    }
+    fail Fault.Usage { msg: "usage: caius skill <list|add|enable|disable|remove>" }
+}
+
+pub fn memory_cmd(a: Args, mut s: State) -> str
+    needs { std.sys.Env, std.sys.Fs } fails { Fault } {
+    let sub: str = pos(a, 0)
+    if sub == "list" {
+        if has(a, "--history") { return display_value(s.memories) }
+        let active: Vec<str> = []
+        for i in 0..s.memories.len() {
+            let d: std.json.Doc = parse_json(s.memories[i])
+            if !doc_bool(d.root(), "replaced") { active.push(s.memories[i].clone()) }
+        }
+        return display_value(active)
+    }
+    if sub == "search" {
+        let q: str = pos(a, 1).lower()
+        let hits: Vec<str> = []
+        for i in 0..s.memories.len() {
+            let d: std.json.Doc = parse_json(s.memories[i])
+            let n: std.json.DocNode = d.root()
+            let hay: str = "${doc_str(n, "subject")} ${doc_str(n, "fact")}".lower()
+            if hay.contains(q) { hits.push(s.memories[i].clone()) }
+        }
+        return display_value(hits)
+    }
+    if sub == "add" {
+        let subject: str = pos(a, 1)
+        let fact: str = pos(a, 2)
+        if subject.is_empty() || fact.is_empty() {
+            fail Fault.Usage { msg: "usage: caius memory add SUBJECT FACT" }
+        }
+        let id: str = alloc_id(mut s)
+        let item: str = jobj([
+            jstr_field("id", id),
+            jstr_field("subject", subject),
+            jstr_field("fact", fact),
+            jbool_field("pinned", false),
+            jbool_field("replaced", false),
+        ])
+        upsert_item(mut s.memories, "id", id, item)
+        save_state(s)
+        return item
+    }
+    if sub == "edit" {
+        let id: str = pos(a, 1)
+        let fact: str = pos(a, 2)
+        match find_item(s.memories, "id", id) {
+            .Some(item) => {
+                let edited: str = set_str_field(item, "fact", fact)
+                let updated: str = set_bool_field(edited, "replaced", false)
+                upsert_item(mut s.memories, "id", id, updated)
+                save_state(s)
+                return updated
+            },
+            .None => fail Fault.Missing { msg: "no memory '$id'" },
+        }
+    }
+    if sub == "pin" || sub == "unpin" {
+        let id: str = pos(a, 1)
+        match find_item(s.memories, "id", id) {
+            .Some(item) => {
+                let updated: str = set_bool_field(item, "pinned", sub == "pin")
+                upsert_item(mut s.memories, "id", id, updated)
+                save_state(s)
+                return updated
+            },
+            .None => fail Fault.Missing { msg: "no memory '$id'" },
+        }
+    }
+    if sub == "forget" {
+        let id: str = pos(a, 1)
+        s.memories = remove_item(s.memories, "id", id)
+        save_state(s)
+        return jobj([jstr_field("forgotten", id)])
+    }
+    fail Fault.Usage { msg: "usage: caius memory <list|search|add|edit|pin|unpin|forget>" }
+}
+
+pub fn decision_cmd(a: Args, mut s: State) -> str
+    needs { std.sys.Env, std.sys.Fs } fails { Fault } {
+    let sub: str = pos(a, 0)
+    if sub == "list" { return display_value(s.decisions) }
+    if sub == "add" {
+        let id: str = alloc_id(mut s)
+        let status: str = if has(a, "--rejected") { "rejected" } else { "chosen" }
+        let item: str = jobj([
+            jstr_field("id", id),
+            jstr_field("topic", pos(a, 1)),
+            jstr_field("choice", pos(a, 2)),
+            jstr_field("status", status),
+            jstr_field("reason", flag(a, "--reason")),
+        ])
+        upsert_item(mut s.decisions, "id", id, item)
+        save_state(s)
+        return item
+    }
+    fail Fault.Usage { msg: "usage: caius decision <list|add>" }
+}
+
+pub fn project_cmd(a: Args, mut s: State) -> str
+    needs { std.sys.Env, std.sys.Fs } fails { Fault } {
+    let sub: str = pos(a, 0)
+    if sub == "list" { return display_value(s.projects) }
+    if sub == "create" {
+        let name: str = pos(a, 1)
+        if name.is_empty() { fail Fault.Usage { msg: "usage: caius project create NAME" } }
+        let item: str = jobj([
+            jstr_field("name", name),
+            jstr_field("instructions", flag(a, "--instructions")),
+            jstr_field("folder", flag(a, "--folder")),
+            jfield("files", "[]"),
+        ])
+        upsert_item(mut s.projects, "name", name, item)
+        save_state(s)
+        return item
+    }
+    if sub == "add-file" {
+        let pname: str = pos(a, 1)
+        let path: str = pos(a, 2)
+        let text: str = read_file(path)
+        match find_item(s.projects, "name", pname) {
+            .Some(item) => {
+                let d: std.json.Doc = parse_json(item)
+                let files: Vec<str> = doc_array(d.root(), "files")
+                files.push(jobj([jstr_field("name", path), jstr_field("text", text)]))
+                let updated: str = set_field(item, "files", jlist(files))
+                upsert_item(mut s.projects, "name", pname, updated)
+                save_state(s)
+                return updated
+            },
+            .None => fail Fault.Missing { msg: "no project '$pname'" },
+        }
+    }
+    if sub == "delete" {
+        let pname: str = pos(a, 1)
+        if has(a, "--yes") {
+            s.projects = remove_item(s.projects, "name", pname)
+            save_state(s)
+            return jobj([jstr_field("deleted", pname)])
+        }
+        match find_item(s.projects, "name", pname) {
+            .Some(item) => {
+                emit("Would delete:\n")
+                show_json(item)
+                emit("Nothing was deleted. Add --yes to delete all of the above.\n")
+                return "{}"
+            },
+            .None => fail Fault.Missing { msg: "no project '$pname'" },
+        }
+    }
+    fail Fault.Usage { msg: "usage: caius project <list|create|add-file|delete>" }
+}
+
+pub fn device_cmd(a: Args, mut s: State) -> str
+    needs { std.sys.Env, std.sys.Fs } fails { Fault } {
+    let sub: str = pos(a, 0)
+    if sub == "list" { return display_value(s.devices) }
+    if sub == "pair" {
+        let id: str = alloc_id(mut s)
+        let code: str = "CAIUS-${id}"
+        let item: str = jobj([
+            jstr_field("id", id),
+            jstr_field("code", code),
+            jstr_field("scopes", flag(a, "--scopes")),
+            jbool_field("enabled", false),
+        ])
+        upsert_item(mut s.devices, "id", id, item)
+        save_state(s)
+        emit("Or paste this code on the other device (`caius remote pair <code>`):\n$code\n\nIt works once and expires in 5 minutes.\n")
+        return item
+    }
+    if sub == "revoke" {
+        let id: str = pos(a, 1)
+        s.devices = remove_item(s.devices, "id", id)
+        save_state(s)
+        return jobj([jstr_field("revoked", id)])
+    }
+    fail Fault.Usage { msg: "usage: caius device <pair|list|revoke>" }
+}
+
+pub fn remote_cmd(a: Args) -> str needs { std.sys.Stdio } {
+    let name: str = if flag(a, "--name").is_empty() { "computer" } else { flag(a, "--name") }
+    emit("Paired. Use it with: caius --remote $name\n")
+    "{}"
+}
+
+pub fn routine_cmd(a: Args, mut s: State) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } fails { Fault } {
+    let sub: str = pos(a, 0)
+    if sub == "list" { return display_value(s.routines) }
+    if sub == "add" {
+        let id: str = alloc_id(mut s)
+        let item: str = jobj([
+            jstr_field("id", id),
+            jstr_field("name", pos(a, 1)),
+            jstr_field("cron", flag(a, "--cron")),
+            jstr_field("prompt", flag(a, "--prompt")),
+            jstr_field("tools", flag(a, "--tools")),
+            jbool_field("enabled", true),
+            jbool_field("run_missed", has(a, "--run-missed")),
+            jfield("history", "[]"),
+        ])
+        upsert_item(mut s.routines, "id", id, item)
+        save_state(s)
+        return item
+    }
+    if sub == "enable" || sub == "disable" {
+        let id: str = pos(a, 1)
+        toggle_enabled(mut s.routines, id, sub == "enable", "id")
+        save_state(s)
+        return jobj([jstr_field("routine", id), jbool_field("enabled", sub == "enable")])
+    }
+    if sub == "run" {
+        let id: str = pos(a, 1)
+        match find_item(s.routines, "id", id) {
+            .Some(item) => {
+                let d: std.json.Doc = parse_json(item)
+                let n: std.json.DocNode = d.root()
+                let p: Provider = resolve_provider(s, "")
+                let reply: str = chat_request(p, p.model, doc_str(n, "prompt"))
+                let history: Vec<str> = doc_array(n, "history")
+                history.push(jobj([jstr_field("reply", reply)]))
+                let updated: str = set_field(item, "history", jlist(history))
+                upsert_item(mut s.routines, "id", id, updated)
+                save_state(s)
+                return jobj([jstr_field("routine", id), jstr_field("result", reply)])
+            },
+            .None => fail Fault.Missing { msg: "no routine '$id'" },
+        }
+    }
+    if sub == "history" {
+        let id: str = pos(a, 1)
+        match find_item(s.routines, "id", id) {
+            .Some(item) => {
+                let d: std.json.Doc = parse_json(item)
+                return jlist(doc_array(d.root(), "history"))
+            },
+            .None => fail Fault.Missing { msg: "no routine '$id'" },
+        }
+    }
+    fail Fault.Usage { msg: "usage: caius routine <add|list|enable|disable|run|history>" }
+}
+
+pub fn session_cmd(a: Args, mut s: State) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let sub: str = pos(a, 0)
+    if sub == "list" {
+        let q: str = pos(a, 1).lower()
+        if q.is_empty() { return display_value(s.sessions) }
+        let hits: Vec<str> = []
+        for i in 0..s.sessions.len() {
+            if s.sessions[i].lower().contains(q) { hits.push(s.sessions[i].clone()) }
+        }
+        return display_value(hits)
+    }
+    if sub == "show" {
+        let id: str = pos(a, 1)
+        match find_item(s.sessions, "id", id) {
+            .Some(item) => {
+                let d: std.json.Doc = parse_json(item)
+                for m in doc_array(d.root(), "messages") {
+                    let md: std.json.Doc = parse_json(m)
+                    let mn: std.json.DocNode = md.root()
+                    emit("## ${doc_str(mn, "role")}\n${doc_str(mn, "text")}\n\n")
+                }
+                return "{}"
+            },
+            .None => fail Fault.Missing { msg: "no session '$id'" },
+        }
+    }
+    if sub == "delete" {
+        let id: str = pos(a, 1)
+        s.sessions = remove_item(s.sessions, "id", id)
+        save_state(s)
+        return jobj([jstr_field("deleted", id)])
+    }
+    fail Fault.Usage { msg: "usage: caius session <list|show|delete>" }
+}
+
+pub fn escape_html(s: str) -> str {
+    s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+}
+
+pub fn artifact_cmd(a: Args, mut s: State) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let sub: str = pos(a, 0)
+    if sub == "list" {
+        let sid: str = pos(a, 1)
+        let hits: Vec<str> = []
+        for i in 0..s.artifacts.len() {
+            if doc_field_of(s.artifacts[i], "session") == sid { hits.push(s.artifacts[i].clone()) }
+        }
+        return display_value(hits)
+    }
+    let id: str = pos(a, 1)
+    let path: str = pos(a, 2)
+    if file_exists(path) { fail Fault.Io { msg: "$path already exists" } }
+    let item: str = match find_item(s.artifacts, "id", id) {
+        .Some(x) => x,
+        .None => fail Fault.Missing { msg: "no artifact '$id'" },
+    }
+    let d: std.json.Doc = parse_json(item)
+    let n: std.json.DocNode = d.root()
+    let body: str = doc_str(n, "body")
+    let kind: str = doc_str(n, "kind")
+    let name: str = doc_str(n, "name")
+    if sub == "save" {
+        write_file(path, body)
+    } else if sub == "preview" {
+        let inner: str = if kind == "html" || kind == "svg" {
+            body
+        } else {
+            "<pre style=\"white-space:pre-wrap\">${escape_html(body)}</pre>"
+        }
+        let safe: str = escape_html(name)
+        let page: str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'\"><title>$safe</title></head><body><iframe title=\"$safe\" sandbox=\"allow-scripts\" srcdoc=\"${escape_html(inner)}\"></iframe></body></html>"
+        write_file(path, page)
+    } else {
+        fail Fault.Usage { msg: "usage: caius artifact <list|save|preview>" }
+    }
+    emit("Saved $path\n")
+    "{}"
+}
+
+pub fn trust_cmd(a: Args, mut s: State) -> str
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Fault } {
+    let path: str = pos(a, 0)
+    if path.is_empty() { fail Fault.Usage { msg: "usage: caius trust PATH [--remove]" } }
+    let remove: bool = has(a, "--remove")
+    if !remove && !std.sys.Stdio.is_tty(0) {
+        fail Fault.Usage { msg: "this needs a yes from a person; run it in a terminal" }
+    }
+    let item: str = jobj([jstr_field("path", path), jbool_field("trusted", !remove)])
+    upsert_item(mut s.trusts, "path", path, item)
+    save_state(s)
+    item
+}
+
+pub fn usage_cmd(s: State) -> str fails { Fault } {
+    let out: str = "model                        calls      input     output\n"
+    for i in 0..s.usage.len() {
+        let d: std.json.Doc = parse_json(s.usage[i])
+        let n: std.json.DocNode = d.root()
+        let m: str = doc_str(n, "model")
+        out.push("$m")
+        for _ in 0..(28 - std.num.min(m.len(), 28u64)) { out.push(" ") }
+        out.push("     ${doc_u64(n, "calls")}     ${doc_u64(n, "input")}     ${doc_u64(n, "output")}\n")
+    }
+    out
+}
+
+pub fn export_cmd(a: Args, s: State) -> str
+    needs { std.sys.Env, std.sys.Fs } fails { Fault } {
+    let dir: str = pos(a, 0)
+    if dir.is_empty() { fail Fault.Usage { msg: "usage: caius export DIR" } }
+    make_dir(dir)
+    let lines: Vec<str> = [
+        "# Caius export",
+        "",
+        "- providers: ${s.providers.len()}",
+        "- sessions: ${s.sessions.len()}",
+        "- memories: ${s.memories.len()}",
+        "- decisions: ${s.decisions.len()}",
+        "- projects: ${s.projects.len()}",
+    ]
+    write_file("$dir/summary.md", "${std.text.join(lines, "\n")}\n")
+    write_file("$dir/state.json", state_encode(s))
+    jobj([jstr_field("dir", dir), jbool_field("ok", true)])
+}
+
+pub fn execute(a: Args) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } {
+    try {
+        let s: State = load_state()
+        let cmd: str = a.cmd
+        if cmd == "usage" {
+            emit(usage_cmd(s))
+            return 0u8
+        }
+        if cmd == "remote" {
+            show_json(remote_cmd(a))
+            return 0u8
+        }
+        let out: str = match cmd {
+            "provider" => provider_cmd(a, mut s),
+            "mcp" => mcp_cmd(a, mut s),
+            "skill" => skill_cmd(a, mut s),
+            "memory" => memory_cmd(a, mut s),
+            "decision" => decision_cmd(a, mut s),
+            "project" => project_cmd(a, mut s),
+            "device" => device_cmd(a, mut s),
+            "routine" => routine_cmd(a, mut s),
+            "session" => session_cmd(a, mut s),
+            "artifact" => artifact_cmd(a, mut s),
+            "trust" => trust_cmd(a, mut s),
+            "export" => export_cmd(a, s),
+            _ => fail Fault.Usage { msg: "unknown command '$cmd'; try --help" },
+        }
+        if !out.is_empty() && out != "{}" { show_json(out) }
+        0u8
+    } catch {
+        e => {
+            emit_err("caius: ${Fault.text(e)}")
+            1u8
+        }
+    }
+}

@@ -1,0 +1,160 @@
+/// Session startup and `-p` (print) mode, matching Caius's CLI contract.
+namespace caius
+
+pub fn stdin_text() -> str needs { std.sys.Stdio } fails { Fault } {
+    let buf: std.bytes.Bytes = std.bytes.Bytes.new()
+    loop {
+        let n: u64 = try {
+            std.sys.Stdio.read_in(mut buf)?
+        } catch {
+            std.sys.IoError { .. } => fail Fault.Io { msg: "cannot read stdin" },
+        }
+        if n == 0u64 { break }
+    }
+    clean(std.text.from_utf8_lossy(buf.view_of()))
+}
+
+pub fn session_json(id: str, mode: str, cwd: str, provider: str, model: str, incognito: bool) -> str {
+    jobj([
+        jstr_field("id", id),
+        jstr_field("mode", mode),
+        jstr_field("cwd", cwd),
+        jstr_field("provider", provider),
+        jstr_field("model", model),
+        jbool_field("incognito", incognito),
+        jfield("messages", "[]"),
+    ])
+}
+
+pub fn session_with_messages(item: str, role1: str, text1: str, role2: str, text2: str) -> str fails { Fault } {
+    let doc: std.json.Doc = parse_json(item)
+    let n: std.json.DocNode = doc.root()
+    let msgs: Vec<str> = doc_array(n, "messages")
+    msgs.push(jobj([jstr_field("role", role1), jstr_field("text", text1)]))
+    msgs.push(jobj([jstr_field("role", role2), jstr_field("text", text2)]))
+    jobj([
+        jstr_field("id", doc_str(n, "id")),
+        jstr_field("mode", doc_str(n, "mode")),
+        jstr_field("cwd", doc_str(n, "cwd")),
+        jstr_field("provider", doc_str(n, "provider")),
+        jstr_field("model", doc_str(n, "model")),
+        jbool_field("incognito", doc_bool(n, "incognito")),
+        jfield("messages", jlist(msgs)),
+    ])
+}
+
+pub fn session_with_model(item: str, provider: str, model: str) -> str fails { Fault } {
+    let doc: std.json.Doc = parse_json(item)
+    let n: std.json.DocNode = doc.root()
+    jobj([
+        jstr_field("id", doc_str(n, "id")),
+        jstr_field("mode", doc_str(n, "mode")),
+        jstr_field("cwd", doc_str(n, "cwd")),
+        jstr_field("provider", provider),
+        jstr_field("model", model),
+        jbool_field("incognito", doc_bool(n, "incognito")),
+        jfield("messages", jlist(doc_array(n, "messages"))),
+    ])
+}
+
+pub fn run_start(a: Args) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } fails { Fault } {
+    let s: State = load_state()
+    let resume: str = flag(a, "--resume")
+    let cont: bool = has(a, "--continue") || has(a, "--cont")
+    let session: str = ""
+    if cont || !resume.is_empty() {
+        let id: str = if !resume.is_empty() {
+            resume
+        } else if s.sessions.len() > 0u64 {
+            let last: str = s.sessions[s.sessions.len() - 1u64].clone()
+            let d: std.json.Doc = parse_json(last)
+            doc_str(d.root(), "id")
+        } else {
+            fail Fault.Missing { msg: "there is no earlier session" }
+        }
+        match find_item(s.sessions, "id", id) {
+            .Some(item) => session = item,
+            .None => fail Fault.Missing { msg: "no session '$id'" },
+        }
+    } else {
+        let id: str = alloc_id(mut s)
+        let incognito: bool = has(a, "--incognito")
+        let cwd_flag: str = flag(a, "--cwd")
+        let home: str = match std.sys.Env.var("HOME") { .Some(h) => h, .None => "" }
+        let at_home: bool = cwd_flag.is_empty() && home.len() > 0u64
+        let mode: str = if has(a, "--chat") || at_home { "chat" } else { "code" }
+        let cwd: str = if !cwd_flag.is_empty() {
+            cwd_flag
+        } else if mode == "code" {
+            std.sys.Env.var("PWD") ?? ""
+        } else {
+            ""
+        }
+        session = session_json(id, mode, cwd, flag(a, "--provider"), flag(a, "--model"), incognito)
+        s.sessions.push(session.clone())
+    }
+    let first_doc: std.json.Doc = parse_json(session)
+    let sid: str = doc_str(first_doc.root(), "id")
+    let p_flag: str = flag(a, "--provider")
+    let m_flag: str = flag(a, "--model")
+    if !p_flag.is_empty() && !m_flag.is_empty() {
+        session = session_with_model(session, p_flag, m_flag)
+        upsert_item(mut s.sessions, "id", sid, session)
+    }
+    let final_doc: std.json.Doc = parse_json(session)
+    let sn: std.json.DocNode = final_doc.root()
+    let prompt: str = if is_command(a.cmd) { pos(a, 0) } else { a.cmd.clone() }
+    if has(a, "-p") || has(a, "--print") {
+        if prompt.is_empty() && !std.sys.Stdio.is_tty(0) {
+            prompt = stdin_text()
+        }
+        let clean_prompt: str = prompt.trim()
+        if clean_prompt.is_empty() {
+            fail Fault.Usage { msg: "give a prompt with -p, or pipe one in" }
+        }
+        let p: Provider = resolve_provider(s, doc_str(sn, "provider"))
+        let model: str = doc_str(sn, "model")
+        let use_model: str = if model.is_empty() { p.model.clone() } else { model }
+        let reply: str = chat_request(p, use_model, clean_prompt)
+        if !doc_bool(sn, "incognito") {
+            let updated: str = session_with_messages(session, "user", clean_prompt, "assistant", reply)
+            upsert_item(mut s.sessions, "id", sid, updated)
+        }
+        s.usage.push(jobj([
+            jstr_field("model", use_model),
+            ju64_field("calls", 1u64),
+            ju64_field("input", clean_prompt.len()),
+            ju64_field("output", reply.len()),
+        ]))
+        save_state(s)
+        if flag(a, "--output") == "json" {
+            emit(jobj([
+                jstr_field("session", sid),
+                jstr_field("result", reply),
+                jstr_field("reason", "done"),
+                jfield("tools", "[]"),
+                jfield("denied", "[]"),
+                jfield("usage", "{}"),
+            ]))
+            emit("\n")
+        } else {
+            emit("$reply\n")
+        }
+        0u8
+    } else {
+        fail Fault.Usage { msg: "the interactive view needs a terminal; use -p to print an answer" }
+    }
+}
+
+pub fn start_entry(a: Args) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } {
+    try {
+        run_start(a)
+    } catch {
+        e => {
+            emit_err("caius: ${Fault.text(e)}")
+            1u8
+        }
+    }
+}

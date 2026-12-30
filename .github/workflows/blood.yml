@@ -1,0 +1,149 @@
+name: Blood port (check, test and speed vs Caius)
+
+# Checks the Blood port in blood/ with the Blood 0.0.27 toolchain, then measures it against the
+# original Rust Caius on the same workload with the same mock model server (scripts/bench).
+# Runs on pushes that touch the port, the benchmark or this workflow. By hand: Actions → Blood port → Run workflow.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/blood.yml"
+      - "blood/**"
+      - "scripts/bench/compare_blood.py"
+      - "scripts/bench/mock_model.py"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: blood-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  BLOOD_VERSION: "0.0.27"
+
+jobs:
+  check:
+    name: blood check, lint and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # The Blood toolchain is a native compiler that drives Clang for code generation.
+      - name: Install Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+          clang --version
+
+      - name: Install the Blood toolchain
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/dev/tools/install/install.sh -o /tmp/install-blood.sh
+          sh /tmp/install-blood.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Show the toolchain
+        run: |
+          blood --version
+          blood show --docs std.sys.Host > /dev/null || true
+
+      - name: Check the port
+        working-directory: blood
+        run: blood check
+
+      # Style findings are advisory here: they must not hide the speed numbers.
+      - name: Lint the port
+        working-directory: blood
+        continue-on-error: true
+        run: blood lint
+
+      - name: Run the port's tests
+        working-directory: blood
+        run: blood test
+
+  speed:
+    name: Measure Blood against the original Caius
+    needs: [check]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      # fast-anything and the benchmark want results outside the checkout.
+      - name: Choose the results folder
+        run: echo "OUT=$RUNNER_TEMP/blood-speed" >> "$GITHUB_ENV"
+
+      - name: Install Clang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang
+
+      - name: Install the Blood toolchain
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/dev/tools/install/install.sh -o /tmp/install-blood.sh
+          sh /tmp/install-blood.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust }
+
+      - name: Build the original Caius (release)
+        run: cargo build --release --locked -p caius-cli
+        working-directory: rust
+
+      - name: Build the Blood port
+        run: |
+          mkdir -p "$OUT"
+          blood build caius.main -o "$OUT/caius-blood" 2>&1 | tee "$OUT/blood-build.txt"
+          "$OUT/caius-blood" --version | tee "$OUT/blood-version.txt"
+
+      - name: Check the machine
+        run: |
+          mkdir -p "$OUT"
+          nproc
+          grep -m1 'model name' /proc/cpuinfo || true
+          rust/target/release/caius --version
+          blood --version
+
+      - name: Measure both tools side by side
+        run: |
+          set +e
+          python3 scripts/bench/compare_blood.py \
+            --caius "$PWD/rust/target/release/caius" \
+            --blood "$OUT/caius-blood" \
+            --runs 11 --out "$OUT/results" > "$OUT/bench.txt" 2>&1
+          status=$?
+          cat "$OUT/bench.txt"
+          if [ $status -ne 0 ]; then tail -n 40 "$OUT/bench.txt" | sed 's/^/::error::/'; fi
+          exit $status
+
+      - name: Show the results in the run summary
+        if: always()
+        run: |
+          {
+            if [ -f "$OUT/results/summary.md" ]; then cat "$OUT/results/summary.md"; fi
+            echo "## Benchmark output"
+            echo '```'
+            tail -c 20000 "$OUT/bench.txt" 2>/dev/null || echo "(no output)"
+            echo '```'
+            echo "## Build output"
+            echo '```'
+            tail -c 10000 "$OUT/blood-build.txt" 2>/dev/null || echo "(no output)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: blood-speed-results
+          path: ${{ runner.temp }}/blood-speed
+          if-no-files-found: warn

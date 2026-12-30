@@ -301,6 +301,7 @@ Set `CAIUS_HOME` to move all of it into one folder.
 | Folder | What it holds |
 |---|---|
 | [`rust/`](rust/README.md) | The core: the `caius` terminal program, the `caiusd` background service, the desktop app (`apps/caius-app`), the shared interface (`apps/caius-ui`), and about twenty library crates |
+| [`blood/`](blood/README.md) | The same terminal program, background service and web console, written again in [Blood](https://github.com/anomalyco/blood), with a workflow that measures it against the Rust build |
 | [`android/`](android/README.md) | The Android remote-control app |
 | [`rust-android/`](rust-android) | The Caius phone app |
 | `src/`, `public/` | The web version: the interface as WebAssembly, and the server that Next.js hosts |

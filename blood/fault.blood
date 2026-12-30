@@ -1,0 +1,80 @@
+/// Shared failure type, terminal output and safe host I/O wrappers.
+namespace caius
+
+pub enum Fault {
+    Io { msg: str },
+    BadJson { msg: str },
+    Usage { msg: str },
+    Missing { msg: str },
+    Remote { msg: str },
+}
+
+pub fn Fault.text(e: Fault) -> str {
+    match e {
+        .Io { msg } => "io: $msg",
+        .BadJson { msg } => "invalid json: $msg",
+        .Usage { msg } => msg,
+        .Missing { msg } => msg,
+        .Remote { msg } => msg,
+    }
+}
+
+pub fn bytes_of(s: str) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(s.len())
+    b.push_str(s)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Writes bytes to stdout. A closed pipe is swallowed, like Caius's broken-pipe hook.
+pub fn emit(s: str) needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(bytes_of(s))?
+    } catch {
+        std.sys.IoError { .. } => {},
+    }
+}
+
+pub fn emit_err(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(clean(s))
+}
+
+/// Strips terminal control codes so model or tool text cannot take over the terminal.
+pub fn clean(s: str) -> str {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() {
+        let c: u8 = s.byte(i)
+        if c >= 32u8 || c == '\n' || c == '\t' {
+            b.push_byte(c)
+        }
+    }
+    std.text.from_utf8_lossy(b.view_of())
+}
+
+pub fn read_file(path: str) -> str needs { std.sys.Fs } fails { Fault } {
+    try {
+        std.sys.Fs.read_text(path)?
+    } catch {
+        std.sys.IoError { .. } => fail Fault.Io { msg: "cannot read $path" },
+        std.Malformed { .. } => fail Fault.BadJson { msg: "$path is not valid utf-8" },
+    }
+}
+
+pub fn write_file(path: str, text: str) needs { std.sys.Fs } fails { Fault } {
+    try {
+        std.sys.write_text(path, text)?
+    } catch {
+        std.sys.IoError { .. } => fail Fault.Io { msg: "cannot write $path" },
+    }
+}
+
+pub fn make_dir(path: str) needs { std.sys.Fs } fails { Fault } {
+    try {
+        std.sys.Fs.make_dir_all(path)?
+    } catch {
+        std.sys.IoError { .. } => fail Fault.Io { msg: "cannot create $path" },
+    }
+}
+
+pub fn file_exists(path: str) -> bool needs { std.sys.Fs } {
+    std.sys.Fs.exists(path) ?? false
+}

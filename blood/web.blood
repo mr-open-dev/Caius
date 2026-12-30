@@ -1,0 +1,88 @@
+/// Minimal Blood web console (`blood build caius.web.main`), mirroring the Next.js web app.
+namespace caius.web
+
+pub fn page() -> str {
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Caius (Blood)</title></head><body><h1>Caius</h1><p>Local-first assistant, served by the Blood port.</p><ul><li><a href=\"/api/providers\">providers</a></li><li><a href=\"/api/sessions\">sessions</a></li><li><a href=\"/api/memory\">memories</a></li><li><a href=\"/api/state\">full state</a></li></ul></body></html>"
+}
+
+pub fn response(status: str, ctype: str, body: str) -> str {
+    "HTTP/1.1 $status\r\nContent-Type: $ctype\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n\r\n$body"
+}
+
+pub fn handle_get(path: str) -> str needs { std.sys.Env, std.sys.Fs } fails { caius.Fault } {
+    if path == "/" || path == "/index.html" {
+        return response("200 OK", "text/html; charset=utf-8", page())
+    }
+    let s: caius.State = caius.load_state()
+    let body: str = if path == "/api/providers" {
+        caius.jlist(s.providers)
+    } else if path == "/api/sessions" {
+        caius.jlist(s.sessions)
+    } else if path == "/api/memory" {
+        caius.jlist(s.memories)
+    } else if path == "/api/state" {
+        caius.state_encode(s)
+    } else {
+        return response("404 Not Found", "application/json", "{\"error\":\"not found\"}")
+    }
+    response("200 OK", "application/json", body)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let port: u16 = match std.sys.Env.var("PORT") {
+            .Some(p) => try {
+                std.text.parse_u64(p)?.to_u16()
+            } catch {
+                std.Malformed { .. } => 3000u16,
+                std.Overflow { .. } => 3000u16,
+            },
+            .None => 3000u16,
+        }
+        let opts: std.sys.ListenOptions = std.sys.ListenOptions {
+            reuse_addr: true,
+            reuse_port: false,
+            backlog: 128,
+            v6_only: .None,
+        }
+        let listener: std.os.Fd = try {
+            std.sys.Net.listen(std.sys.SocketAddr.localhost(port), opts)?
+        } catch {
+            std.sys.IoError { .. } => return 1u8,
+        }
+        caius.emit("Caius web console on http://127.0.0.1:${port.to_u64()}/\n")
+        loop {
+            let fd: std.os.Fd = try {
+                std.sys.Net.accept(listener)?
+            } catch {
+                std.sys.IoError { .. } => break,
+            }
+            let buf: std.bytes.Bytes = std.bytes.Bytes.new()
+            let _got: bool = try {
+                let n: u64 = std.sys.Net.recv_upto(fd, mut buf, 8192u64)?
+                n > 0u64
+            } catch {
+                std.sys.IoError { .. } => false,
+            }
+            let req: str = std.text.from_utf8_lossy(buf.view_of())
+            let lines: Vec<str> = req.split("\r\n")
+            let first: str = if lines.len() > 0u64 { lines[0] } else { "" }
+            let parts: Vec<str> = first.split(" ")
+            let path: str = if parts.len() > 1u64 { parts[1] } else { "/" }
+            let reply: str = try {
+                handle_get(path)
+            } catch {
+                e => response("500 Internal Server Error", "application/json", "{\"error\":\"${caius.Fault.text(e)}\"}"),
+            }
+            let _sent: bool = try {
+                std.sys.Net.send(fd, caius.bytes_of(reply))?
+                true
+            } catch {
+                std.sys.IoError { .. } => false,
+            }
+            std.sys.Net.close_quiet(move fd)
+        }
+        std.sys.Net.close_quiet(move listener)
+        0u8
+    }
+}

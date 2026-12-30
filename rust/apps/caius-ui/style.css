@@ -419,3 +419,18 @@ select option { background: var(--raise); color: var(--ink); }
 /* Settings rows draw their own arrow icon. */
 .choose select { background-image: none; border: 0; background-color: transparent; min-height: 32px; }
 .choose select:hover { background-color: var(--tile-hover); border: 0; }
+
+/* Tool rows in a chat, like Claude's: one quiet line in sentence case, a small status,
+   and the details folded away until they are opened. No heavy box, no monospace label. */
+details.tool { border: 0; background: none; margin: 4px 0; font-size: 14px; color: var(--soft); }
+details.tool summary { list-style: none; min-height: 30px; padding: 4px 8px 4px 2px; gap: 8px; border-radius: 8px; color: var(--soft); transition: background-color .15s var(--ease); }
+details.tool summary::-webkit-details-marker { display: none; }
+details.tool summary:hover { background: var(--tile-hover); }
+details.tool summary::after { content: ""; flex: none; width: 6px; height: 6px; margin-left: 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); transition: transform .15s var(--ease); opacity: .7; }
+details.tool[open] summary::after { transform: rotate(225deg) translateY(-2px); }
+details.tool summary span:first-child { font-family: var(--sans); font-size: 14px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.tool summary .mono { font-family: var(--sans); }
+details.tool summary > span:last-of-type { font-size: 12.5px; color: var(--soft); flex: none; }
+details.tool .st-ok::before { content: "\2713\00a0"; }
+details.tool .st-err, details.tool .st-no { color: var(--danger); }
+details.tool pre { margin: 2px 0 8px 10px; padding: 10px 12px; border: 0; border-left: 2px solid var(--line); border-radius: 0 8px 8px 0; background: var(--tile); font-size: 12.5px; color: var(--ink); max-height: 260px; }

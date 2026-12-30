@@ -21,7 +21,7 @@ pub fn provider_json(name: str, kind: str, url: str, model: str, key_env: str) -
 }
 
 pub fn provider_of(item: str) -> caius.Provider fails { caius.Fault } {
-    let doc: std.json.Doc = caius.parse_json(item)
+    let doc: std.json.Doc = caius.parse_json(item)?
     let n: std.json.DocNode = doc.root()
     caius.Provider {
         name: caius.doc_str(n, "name"),
@@ -61,7 +61,7 @@ pub fn resolve_provider(s: caius.State, name: str) -> caius.Provider fails { cai
         fail caius.Fault.Missing { msg: "no provider set up. Example: caius provider add local --kind ollama --url http://127.0.0.1:11434 --model <name>" }
     }
     match caius.find_item(s.providers, "name", want) {
-        .Some(item) => caius.provider_of(item),
+        .Some(item) => caius.provider_of(item)?,
         .None => fail caius.Fault.Missing { msg: "no provider named '$want'" },
     }
 }
@@ -165,7 +165,7 @@ pub fn reply_from_body(body: str, kind: str) -> str fails { caius.Fault } {
             if t.starts_with("data: ") {
                 let payload: str = t.strip_prefix("data: ") ?? ""
                 if payload != "[DONE]" {
-                    let doc: std.json.Doc = caius.parse_json(payload)
+                    let doc: std.json.Doc = caius.parse_json(payload)?
                     let piece: str = caius.delta_text(doc.root(), kind)
                     if piece.is_empty() {
                         out.push(caius.full_text(doc.root(), kind))
@@ -176,7 +176,7 @@ pub fn reply_from_body(body: str, kind: str) -> str fails { caius.Fault } {
             }
         }
     } else {
-        let doc: std.json.Doc = caius.parse_json(body)
+        let doc: std.json.Doc = caius.parse_json(body)?
         out.push(caius.full_text(doc.root(), kind))
     }
     caius.clean(out)
@@ -186,6 +186,6 @@ pub fn reply_from_body(body: str, kind: str) -> str fails { caius.Fault } {
 pub fn chat_request(p: caius.Provider, model: str, prompt: str) -> str
     needs { std.sys.Env, std.sys.Net, std.sys.Fs } fails { caius.Fault } {
     let body: str = caius.request_body(p, model, prompt)
-    let reply: caius.HttpReply = caius.http_post(caius.endpoint_for(p), body, caius.auth_headers(p))
-    caius.reply_from_body(reply.body, p.kind)
+    let reply: caius.HttpReply = caius.http_post(caius.endpoint_for(p), body, caius.auth_headers(p))?
+    caius.reply_from_body(reply.body, p.kind)?
 }

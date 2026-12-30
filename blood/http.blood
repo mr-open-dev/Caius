@@ -51,7 +51,7 @@ pub fn parse_http_reply(raw: str) -> caius.HttpReply {
 /// Connects to the IPv4 endpoint in `url`, failing with a `Fault` on any error.
 pub fn connect_url(url: str) -> (std.os.Fd, str, str)
     needs { std.sys.Net } fails { caius.Fault } {
-    let (host, port, path): (str, u64, str) = caius.parse_url(url)
+    let (host, port, path): (str, u64, str) = caius.parse_url(url)?
     let ip: std.sys.Ipv4Addr = try {
         std.sys.Ipv4Addr.parse(host)?
     } catch {
@@ -107,17 +107,17 @@ pub fn exchange(move fd: std.os.Fd, request: str) -> str needs { std.sys.Net } f
 /// Performs one HTTP/1.1 POST with a JSON body and returns the decoded reply body.
 pub fn http_post(url: str, body: str, extra_headers: str)
     needs { std.sys.Net, std.sys.Fs } fails { caius.Fault } {
-    let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url)
+    let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url)?
     let req: str = "POST $path HTTP/1.1\r\nHost: $host\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n$extra_headers\r\n$body"
-    caius.parse_reply_body(caius.exchange(move fd, req))
+    caius.parse_reply_body(caius.exchange(move fd, req)?)?
 }
 
 /// Performs one HTTP/1.1 GET and returns status plus body.
 pub fn http_get(url: str) -> caius.HttpReply
     needs { std.sys.Net, std.sys.Fs } fails { caius.Fault } {
-    let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url)
+    let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url)?
     let req: str = "GET $path HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
-    caius.parse_http_reply(caius.exchange(move fd, req))
+    caius.parse_http_reply(caius.exchange(move fd, req)?)
 }
 
 /// Returns the body of a parsed HTTP response; HTTP status errors become a `Fault`.

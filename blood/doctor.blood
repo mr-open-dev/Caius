@@ -16,7 +16,7 @@ pub fn doctor_entry() -> u8
 pub fn run_doctor() -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } fails { caius.Fault } {
     let bad: bool = false
-    caius.ensure_dirs()
+    caius.ensure_dirs()?
     caius.emit("ok    config    ${caius.config_dir()}/caius-state.json\n")
     caius.emit("note  keychain  env-var keys (--key-env) are used by the Blood port\n")
     let git_ok: bool = caius.file_exists("/usr/bin/git") || caius.file_exists("/bin/git")
@@ -34,14 +34,14 @@ pub fn run_doctor() -> u8
         bad = true
         caius.emit("FAIL  daemon    not running (start it with `caius serve`)\n")
     }
-    let s: caius.State = caius.load_state()
+    let s: caius.State = caius.load_state()?
     if s.default_provider.is_empty() {
         bad = true
         caius.emit("FAIL  provider  none set up. Example: caius provider add local --kind ollama --url http://127.0.0.1:11434 --model <name>\n")
         return if bad { 1u8 } else { 0u8 }
     }
-    let p: caius.Provider = caius.resolve_provider(s, "")
-    let reply: str = caius.chat_request(p, p.model, "Say ok.")
+    let p: caius.Provider = caius.resolve_provider(s, "")?
+    let reply: str = caius.chat_request(p, p.model, "Say ok.")?
     if reply.is_empty() {
         bad = true
         caius.emit("FAIL  provider  ${p.name} / ${p.model} gave an empty reply\n")

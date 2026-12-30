@@ -27,7 +27,7 @@ pub fn session_json(id: str, mode: str, cwd: str, provider: str, model: str, inc
 }
 
 pub fn session_with_messages(item: str, role1: str, text1: str, role2: str, text2: str) -> str fails { caius.Fault } {
-    let doc: std.json.Doc = caius.parse_json(item)
+    let doc: std.json.Doc = caius.parse_json(item)?
     let n: std.json.DocNode = doc.root()
     let msgs: Vec<str> = caius.doc_array(n, "messages")
     msgs.push(caius.jobj([caius.jstr_field("role", role1), caius.jstr_field("text", text1)]))
@@ -44,7 +44,7 @@ pub fn session_with_messages(item: str, role1: str, text1: str, role2: str, text
 }
 
 pub fn session_with_model(item: str, provider: str, model: str) -> str fails { caius.Fault } {
-    let doc: std.json.Doc = caius.parse_json(item)
+    let doc: std.json.Doc = caius.parse_json(item)?
     let n: std.json.DocNode = doc.root()
     caius.jobj([
         caius.jstr_field("id", caius.doc_str(n, "id")),
@@ -59,7 +59,7 @@ pub fn session_with_model(item: str, provider: str, model: str) -> str fails { c
 
 pub fn run_start(a: caius.Args) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } fails { caius.Fault } {
-    let s: caius.State = caius.load_state()
+    let s: caius.State = caius.load_state()?
     let resume: str = caius.flag(a, "--resume")
     let cont: bool = caius.has(a, "--continue") || caius.has(a, "--cont")
     let session: str = ""
@@ -68,7 +68,7 @@ pub fn run_start(a: caius.Args) -> u8
             resume
         } else if s.sessions.len() > 0u64 {
             let last: str = s.sessions[s.sessions.len() - 1u64].clone()
-            let d: std.json.Doc = caius.parse_json(last)
+            let d: std.json.Doc = caius.parse_json(last)?
             caius.doc_str(d.root(), "id")
         } else {
             fail caius.Fault.Missing { msg: "there is no earlier session" }
@@ -94,31 +94,31 @@ pub fn run_start(a: caius.Args) -> u8
         session = caius.session_json(id, mode, cwd, caius.flag(a, "--provider"), caius.flag(a, "--model"), incognito)
         s.sessions.push(session.clone())
     }
-    let first_doc: std.json.Doc = caius.parse_json(session)
+    let first_doc: std.json.Doc = caius.parse_json(session)?
     let sid: str = caius.doc_str(first_doc.root(), "id")
     let p_flag: str = caius.flag(a, "--provider")
     let m_flag: str = caius.flag(a, "--model")
     if !p_flag.is_empty() && !m_flag.is_empty() {
-        session = caius.session_with_model(session, p_flag, m_flag)
+        session = caius.session_with_model(session, p_flag, m_flag)?
         caius.upsert_item(mut s.sessions, "id", sid, session)
     }
-    let final_doc: std.json.Doc = caius.parse_json(session)
+    let final_doc: std.json.Doc = caius.parse_json(session)?
     let sn: std.json.DocNode = final_doc.root()
     let prompt: str = if caius.is_command(a.cmd) { caius.pos(a, 0) } else { a.cmd.clone() }
     if caius.has(a, "-p") || caius.has(a, "--print") {
         if prompt.is_empty() && !std.sys.Stdio.is_tty(0) {
-            prompt = caius.stdin_text()
+            prompt = caius.stdin_text()?
         }
         let clean_prompt: str = prompt.trim()
         if clean_prompt.is_empty() {
             fail caius.Fault.Usage { msg: "give a prompt with -p, or pipe one in" }
         }
-        let p: caius.Provider = caius.resolve_provider(s, caius.doc_str(sn, "provider"))
+        let p: caius.Provider = caius.resolve_provider(s, caius.doc_str(sn, "provider"))?
         let model: str = caius.doc_str(sn, "model")
         let use_model: str = if model.is_empty() { p.model.clone() } else { model }
-        let reply: str = caius.chat_request(p, use_model, clean_prompt)
+        let reply: str = caius.chat_request(p, use_model, clean_prompt)?
         if !caius.doc_bool(sn, "incognito") {
-            let updated: str = caius.session_with_messages(session, "user", clean_prompt, "assistant", reply)
+            let updated: str = caius.session_with_messages(session, "user", clean_prompt, "assistant", reply)?
             caius.upsert_item(mut s.sessions, "id", sid, updated)
         }
         s.usage.push(caius.jobj([
@@ -127,7 +127,7 @@ pub fn run_start(a: caius.Args) -> u8
             caius.ju64_field("input", clean_prompt.len()),
             caius.ju64_field("output", reply.len()),
         ]))
-        caius.save_state(s)
+        caius.save_state(s)?
         if caius.flag(a, "--output") == "json" {
             caius.emit(caius.jobj([
                 caius.jstr_field("session", sid),

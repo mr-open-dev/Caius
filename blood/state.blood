@@ -50,9 +50,9 @@ pub fn endpoint_path() -> str needs { std.sys.Env } {
 }
 
 pub fn ensure_dirs() needs { std.sys.Env, std.sys.Fs } fails { caius.Fault } {
-    caius.make_dir(caius.config_dir())
-    caius.make_dir(caius.data_dir())
-    caius.make_dir(caius.logs_dir())
+    caius.make_dir(caius.config_dir())?
+    caius.make_dir(caius.data_dir())?
+    caius.make_dir(caius.logs_dir())?
 }
 
 pub fn empty_state_json() -> str {
@@ -103,7 +103,7 @@ pub fn load_state() -> caius.State needs { std.sys.Env, std.sys.Fs } fails { cai
         caius.Fault.Io { .. } => caius.empty_state_json(),
         caius.Fault.BadJson { .. } => caius.empty_state_json(),
     }
-    let doc: std.json.Doc = caius.parse_json(text)
+    let doc: std.json.Doc = caius.parse_json(text)?
     let root: std.json.DocNode = doc.root()
     caius.State {
         providers: caius.doc_array(root, "providers"),
@@ -125,8 +125,8 @@ pub fn load_state() -> caius.State needs { std.sys.Env, std.sys.Fs } fails { cai
 }
 
 pub fn save_state(s: caius.State) needs { std.sys.Env, std.sys.Fs } fails { caius.Fault } {
-    caius.ensure_dirs()
-    caius.write_file(caius.state_path(), caius.state_encode(s))
+    caius.ensure_dirs()?
+    caius.write_file(caius.state_path(), caius.state_encode(s))?
 }
 
 /// Allocates a short monotonic id for a new record and advances the counter.

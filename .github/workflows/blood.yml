@@ -188,8 +188,10 @@ jobs:
             want "page text is fenced as data" "$out" "begin page text:"
             run_bin "agent" "$bin" --agent "http://127.0.0.1:8799/page.html"
             if [ "$code" = 2 ]; then want "an agent must ask before a local page" "$out" "on this computer or in its network"; else miss "an agent must ask before a local page" "exit $code"; fi
-            run_bin "javascript:" "$bin" "javascript:alert(1)"
-            if [ "$code" = 2 ]; then pass "javascript: is refused"; else miss "javascript: is refused" "exit $code"; fi
+            # Typed at the address bar, `javascript:alert(1)` becomes a search, which is what the Rust
+            # address bar does too; written as an address, the policy itself has to refuse it.
+            run_bin "javascript address" "$bin" "javascript://evil.example/x"
+            if [ "$code" = 2 ]; then want "javascript: is refused by the policy" "$out" "are not opened"; else miss "javascript: is refused by the policy" "exit $code: $out"; fi
             run_bin "file:" "$bin" "file:///etc/passwd"
             if [ "$code" = 2 ]; then pass "file: is refused"; else miss "file: is refused" "exit $code"; fi
             run_bin "--policy" "$bin" --policy

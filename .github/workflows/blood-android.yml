@@ -198,7 +198,19 @@ jobs:
         continue-on-error: true
         run: |
           {
-            sudo apt-get install -y qemu-user-static libc6-arm64-cross
+            sudo apt-get install -y qemu-user-static libc6-arm64-cross libc6-dev-arm64-cross gcc-aarch64-linux-gnu
+            # Blood links an arm64 glibc target through Clang, which needs a wrapper that names the
+            # target, the cross sysroot and the cross GCC crt objects. Without it ld.lld picks up the
+            # host's Scrt1.o and every library lookup fails.
+            gcc_dir="$(ls -d /usr/lib/gcc-cross/aarch64-linux-gnu/* 2>/dev/null | sort -V | tail -n 1)"
+            mkdir -p "$OUT/ccbin"
+            {
+              echo '#!/bin/sh'
+              echo "exec clang --target=aarch64-unknown-linux-gnu --sysroot=/usr/aarch64-linux-gnu -B$gcc_dir -L/usr/aarch64-linux-gnu/lib \"$@\""
+            } > "$OUT/ccbin/aarch64-unknown-linux-gnu-clang"
+            chmod +x "$OUT/ccbin/aarch64-unknown-linux-gnu-clang"
+            cat "$OUT/ccbin/aarch64-unknown-linux-gnu-clang"
+            export BLOOD_CC="$OUT/ccbin/aarch64-unknown-linux-gnu-clang"
             working="$OUT/qemu"
             mkdir -p "$working"
             sysroot=/usr/aarch64-linux-gnu

@@ -2,7 +2,9 @@
 namespace caius
 
 pub fn endpoint_doc() -> std.json.Doc needs { std.sys.Env, std.sys.Fs } fails { caius.Fault } {
-    caius.parse_json(caius.read_file(caius.endpoint_path())?)?
+    let text: str = caius.read_file(caius.endpoint_path())?
+    let doc: std.json.Doc = caius.parse_json(text)?
+    doc
 }
 
 pub fn daemon_port() -> u64 needs { std.sys.Env, std.sys.Fs } fails { caius.Fault } {

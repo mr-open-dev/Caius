@@ -109,7 +109,8 @@ pub fn http_post(url: str, body: str, extra_headers: str) -> str
     needs { std.sys.Net, std.sys.Fs } fails { caius.Fault } {
     let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url)?
     let req: str = "POST $path HTTP/1.1\r\nHost: $host\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n$extra_headers\r\n$body"
-    caius.parse_reply_body(caius.exchange(move fd, req)?)?
+    let reply: str = caius.parse_reply_body(caius.exchange(move fd, req)?)?
+    reply
 }
 
 /// Performs one HTTP/1.1 GET and returns status plus body.

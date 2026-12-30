@@ -30,11 +30,13 @@ pub fn set_field(item: str, key: str, raw_value: str) -> str fails { caius.Fault
 }
 
 pub fn set_str_field(item: str, key: str, value: str) -> str fails { caius.Fault } {
-    caius.set_field(item, key, caius.jstr(value))?
+    let out: str = caius.set_field(item, key, caius.jstr(value))?
+    out
 }
 
 pub fn set_bool_field(item: str, key: str, value: bool) -> str fails { caius.Fault } {
-    caius.set_field(item, key, if value { "true" } else { "false" })?
+    let out: str = caius.set_field(item, key, if value { "true" } else { "false" })?
+    out
 }
 
 /// Flips the `enabled` field of the item whose `key` equals `name`.

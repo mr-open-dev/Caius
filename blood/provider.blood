@@ -49,7 +49,7 @@ pub fn add_provider(mut s: caius.State, name: str, kind: str, url: str, model: s
     let item: str = caius.provider_json(name, kind, url, model, key_env)
     caius.upsert_item(mut s.providers, "name", name, item)
     if s.default_provider.is_empty() {
-        s.default_provider = name
+        s.default_provider = name.clone()
         s.default_model = model
     }
     item
@@ -187,5 +187,6 @@ pub fn chat_request(p: caius.Provider, model: str, prompt: str) -> str
     needs { std.sys.Env, std.sys.Net, std.sys.Fs } fails { caius.Fault } {
     let body: str = caius.request_body(p, model, prompt)
     let reply: str = caius.http_post(caius.endpoint_for(p), body, caius.auth_headers(p))?
-    caius.reply_from_body(reply, p.kind)?
+    let text: str = caius.reply_from_body(reply, p.kind)?
+    text
 }

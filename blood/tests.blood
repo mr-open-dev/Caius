@@ -15,7 +15,9 @@ priv fn doc_of(text: str) -> std.json.Doc {
 }
 
 priv fn field_of(item: str, key: str, raw_value: str) -> std.json.Doc fails { caius.Fault } {
-    caius.parse_json(caius.set_field(item, key, raw_value)?)?
+    let text: str = caius.set_field(item, key, raw_value)?
+    let doc: std.json.Doc = caius.parse_json(text)?
+    doc
 }
 
 test "jstr escapes quotes, backslashes and control characters" {

@@ -38,7 +38,7 @@ def ask(prompt):
 code, out = run(["caius", "doctor"])
 check("doctor", code == 0, out)
 code, out = run(["caius", "provider", "list"])
-check("provider list shows the local model", code == 0 and "local" in out, out)
+check("provider list shows the model", code == 0 and ("local" in out or "gemini" in out), out)
 
 # 2. The model answers
 code, out = ask("Reply with exactly the word pong and nothing else.")

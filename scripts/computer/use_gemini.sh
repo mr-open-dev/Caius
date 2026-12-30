@@ -12,11 +12,11 @@ mkdir -p "$HOME_DIR/config"
 cat > "$HOME_DIR/config/config.toml" <<'TOML'
 [model]
 provider = "gemini"
-model = "gemini-3.8-flash"
+model = "gemini-3.5-flash-lite"
 
 [providers.gemini]
 kind = "openai_compatible"
 base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
 api_key_ref = "env:GEMINI_API_KEY"
 TOML
-echo "Caius is set to Gemini (gemini-3.8-flash); the key comes from the secret."
+echo "Caius is set to Gemini (gemini-3.5-flash-lite); the key comes from the secret."

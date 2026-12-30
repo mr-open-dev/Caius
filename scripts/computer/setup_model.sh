@@ -8,28 +8,13 @@ HOME_DIR="$1"
 MODEL_DIR="$HOME_DIR/models"
 mkdir -p "$MODEL_DIR" "$HOME_DIR/config"
 
-# llama.cpp prebuilt server for Linux (CPU).
-mkdir -p "$HOME_DIR/llama"
-curl -fsSL https://api.github.com/repos/ggml-org/llama.cpp/releases/latest -o "$HOME_DIR/llama/release.json"
-URL="$(python3 - "$HOME_DIR/llama/release.json" <<'PY'
-import json, sys
-release = json.load(open(sys.argv[1]))
-names = [a["name"] for a in release["assets"]]
-hits = [a for a in release["assets"] if "ubuntu-x64" in a["name"] and a["name"].endswith((".zip", ".tar.gz"))]
-if not hits:
-    sys.stderr.write("no Linux build in release " + release.get("tag_name", "?") + ": " + ", ".join(names) + "\n")
-    sys.exit(1)
-print(hits[0]["browser_download_url"])
-PY
-)"
-ARCHIVE="$HOME_DIR/llama/${URL##*/}"
-curl -fL --retry 3 -o "$ARCHIVE" "$URL"
-case "$ARCHIVE" in
-  *.zip) (cd "$HOME_DIR/llama" && unzip -q -o "$ARCHIVE") ;;
-  *.tar.gz) tar -xzf "$ARCHIVE" -C "$HOME_DIR/llama" ;;
-esac
-SERVER="$(find "$HOME_DIR/llama" -name llama-server -type f | head -n 1)"
-chmod +x "$SERVER"
+# llama.cpp, built from its source on this runner (the latest release has no Linux binary).
+SRC="$HOME_DIR/llama-src"
+git clone --depth 1 https://github.com/ggml-org/llama.cpp "$SRC"
+cmake -S "$SRC" -B "$SRC/build" -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF -DGGML_NATIVE=OFF
+cmake --build "$SRC/build" --config Release --target llama-server -j "$(nproc)"
+SERVER="$SRC/build/bin/llama-server"
+[ -x "$SERVER" ] || { echo "llama-server was not built"; exit 1; }
 LIBDIR="$(dirname "$SERVER")"
 
 # Qwen2.5 1.5B Instruct, 4-bit: about 1 GB, fast enough on a CPU runner.

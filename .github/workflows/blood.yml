@@ -211,8 +211,9 @@ jobs:
             check_code   "plain http refused"    'http://127.0.0.1:3199/open?url=http://example.com' 400
             check_code   "file url refused"      'http://127.0.0.1:3199/open?url=file:///etc/passwd' 400
             check_code   "unknown route 404"     http://127.0.0.1:3199/proxy 404
-            kill $pid 2>/dev/null
-            wait $pid 2>/dev/null
+            # `set -e` is on: the shell is expected to die from the signal, and `wait` reports that.
+            kill $pid 2>/dev/null || true
+            wait $pid 2>/dev/null || true
             echo "--- shell output"
             cat "$RUNNER_TEMP/blood-check/desktop.log"
             echo "--- checks complete (fail=$fail)"

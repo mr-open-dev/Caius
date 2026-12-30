@@ -193,7 +193,7 @@ jobs:
 
       # The runner has no phone, and an Android binary needs bionic's loader, so the same Blood sources
       # are also built for linux-arm64 and run under QEMU: that is what proves the arm64 code paths
-      # actually work, as opposed to merely cross-compiling.
+      # actually work, instead of merely cross-compiling.
       - name: Run the arm64 build under QEMU
         continue-on-error: true
         run: |
@@ -201,27 +201,58 @@ jobs:
             sudo apt-get install -y qemu-user-static libc6-arm64-cross
             working="$OUT/qemu"
             mkdir -p "$working"
-            set +e
-            (cd blood && blood build caius.browse.main --target linux-arm64 -o "$working/caius-browse-arm64") > "$OUT/arm64-build.txt" 2>&1
-            status=$?
-            set -e
-            tail -n 20 "$OUT/arm64-build.txt"
-            if [ $status -ne 0 ]; then echo "cross build failed, nothing to run"; exit 0; fi
-            bin="$working/caius-browse-arm64"
-            if [ -d "$bin" ]; then bin="$(find "$bin" -type f -perm -u+x | head -n 1)"; fi
-            file "$bin"
             sysroot=/usr/aarch64-linux-gnu
             set +e
-            qemu-aarch64 -L "$sysroot" "$bin" --policy > "$OUT/arm64-policy.txt" 2>&1
-            status=$?
+            (cd blood && blood build caius.desktop.main --target linux-arm64 -o "$working/caius-desktop-arm64") > "$OUT/arm64-build.txt" 2>&1
+            (cd blood && blood build caius.browse.main --target linux-arm64 -o "$working/caius-browse-arm64") >> "$OUT/arm64-build.txt" 2>&1
             set -e
-            echo "qemu exit: $status"
-            head -n 20 "$OUT/arm64-policy.txt"
-            exit $status
+            tail -n 20 "$OUT/arm64-build.txt"
+            shell="$working/caius-desktop-arm64"
+            if [ -d "$shell" ]; then shell="$(find "$shell" -type f -perm -u+x | head -n 1)"; fi
+            browse="$working/caius-browse-arm64"
+            if [ -d "$browse" ]; then browse="$(find "$browse" -type f -perm -u+x | head -n 1)"; fi
+            if [ ! -x "$shell" ] || [ ! -x "$browse" ]; then echo "cross build produced no binaries, nothing to run"; exit 1; fi
+            file "$shell"
+            fail=0
+            out="$(qemu-aarch64 -L "$sysroot" "$browse" --policy 2>&1)"; code=$?
+            echo "browse --policy exit: $code"
+            echo "$out" | head -n 20
+            if [ $code -ne 0 ]; then fail=1; fi
+            case "$out" in *"169.254.169.254"*) echo "ok    arm64 policy names the metadata address" ;; *) echo "FAIL  arm64 policy names the metadata address"; fail=1 ;; esac
+            out="$(qemu-aarch64 -L "$sysroot" "$browse" "javascript:alert(1)" 2>&1)"; code=$?
+            if [ $code -eq 2 ]; then echo "ok    arm64 refuses javascript:"; else echo "FAIL  arm64 refuses javascript: ($code) $out"; fail=1; fi
+            home="$working/home"
+            mkdir -p "$home/data"
+            printf '%s\n' '{"providers":[],"default_provider":"","default_model":"","next_id":2,"sessions":[{"id":"s-1","title":"arm64 session"}],"memories":[],"decisions":[],"projects":[],"mcps":[],"skills":[],"devices":[],"routines":[],"artifacts":[{"id":"a-1","kind":"html","body":"<h1>arm</h1>"}],"trusts":[],"usage":[]}' > "$home/data/caius-state.json"
+            CAIUS_HOME="$home" PORT=3198 qemu-aarch64 -L "$sysroot" "$shell" > "$OUT/arm64-shell.log" 2>&1 &
+            pid=$!
+            ready=0
+            for _ in $(seq 1 80); do
+              if curl -fsS -o /dev/null http://127.0.0.1:3198/status; then ready=1; break; fi
+              sleep 0.25
+            done
+            if [ "$ready" = 1 ]; then echo "ok    arm64 shell binds its port"; else echo "FAIL  arm64 shell binds its port"; cat "$OUT/arm64-shell.log"; fail=1; fi
+            body="$(curl -s -X POST -d '{"ListSessions":{}}' http://127.0.0.1:3198/ask 2>&1)"
+            case "$body" in *"s-1"*) echo "ok    arm64 shell answers a ClientMsg" ;; *) echo "FAIL  arm64 shell answers a ClientMsg: $body"; fail=1 ;; esac
+            headers="$(curl -s -D - -o /dev/null http://127.0.0.1:3198/artifact/a-1 | tr 'A-Z' 'a-z')"
+            case "$headers" in *"content-security-policy: default-src 'none'"*) echo "ok    arm64 artifact carries the policy" ;; *) echo "FAIL  arm64 artifact carries the policy: $headers"; fail=1 ;; esac
+            kill $pid 2>/dev/null || true
+            wait $pid 2>/dev/null || true
+            echo "--- checks complete (fail=$fail)"
+            exit $fail
           } > "$OUT/arm64-run.txt" 2>&1
           status=$?
           cat "$OUT/arm64-run.txt"
           exit $status
+
+      - name: Publish the APK report
+        if: always()
+        uses: ./.github/actions/blood-report
+        with:
+          file: ${{ runner.temp }}/blood-android/apk-check.txt
+          label: blood android apk
+          level: notice
+          conclusion: success
 
       - name: Publish the Android report
         if: always()

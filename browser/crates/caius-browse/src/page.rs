@@ -756,23 +756,33 @@ impl Page {
         // Looking through the whole page for new scripts costs more than a timer does, so it is done every
         // 50 ms of page time, and once more at the end. A script added by a timer runs at most 50 ms late.
         let mut looked = f64::NEG_INFINITY;
+        let trace = std::env::var_os("CAIUS_TRACE").is_some();
+        let (mut ticks, mut t_tick, mut t_look) = (0u32, 0f64, 0f64);
         for _ in 0..600 {
             let Some(at) = self.js.as_mut().and_then(Js::next) else { break };
             if at > stop || clock::real() > end {
                 break;
             }
             clock::skip_to(at);
+            let t0 = std::time::Instant::now();
             if let Some(js) = &mut self.js {
                 js.tick();
             }
             self.after_scripts();
+            t_tick += t0.elapsed().as_secs_f64() * 1000.0;
+            ticks += 1;
             if at - looked >= 50.0 {
                 looked = at;
+                let t1 = std::time::Instant::now();
                 let more = self.new_scripts();
                 if !more.is_empty() {
                     self.run_all(more, load, end);
                 }
+                t_look += t1.elapsed().as_secs_f64() * 1000.0;
             }
+        }
+        if trace {
+            eprintln!("trace: timers {ticks} ticks, tick {t_tick:.1} ms, looking for scripts {t_look:.1} ms");
         }
         if clock::real() <= end {
             let more = self.new_scripts();

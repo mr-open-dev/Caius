@@ -204,7 +204,7 @@ jobs:
               "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "$u" -o "$OUT/bon.png" --scripts on --time 2>&1
             done
             echo "== trace, scripts on (Wikipedia)"
-            CAIUS_TRACE=1 "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "http://127.0.0.1:8099/en.wikipedia.org/wiki/Rust_(programming_language).html" -o "$OUT/bon.png" --scripts on --time 2>&1 | grep -v "trace: fetch\|trace: handed" | head -60
+            CAIUS_TRACE=1 "$GITHUB_WORKSPACE/browser/target/release/caius-browser" shot "http://127.0.0.1:8099/en.wikipedia.org/wiki/Rust_(programming_language).html" -o "$OUT/bon.png" --scripts on --time 2>&1 | grep -E "trace: script|trace: settle|^fetch |^paint " | head -80
           } > "$OUT/breakdown-scripts.txt"
           pkill -f "serve.py" || true
           cat "$OUT/breakdown-scripts.txt"

@@ -699,7 +699,11 @@ impl Page {
         }
         let more = self.new_scripts();
         self.run_all(more, load, end);
+        let t = std::time::Instant::now();
         self.settle(3000.0, end, load);
+        if std::env::var_os("CAIUS_TRACE").is_some() {
+            eprintln!("trace: settle (timers) {:.1} ms", t.elapsed().as_secs_f64() * 1000.0);
+        }
     }
 
     /// For pages without a network, such as those in the preview.
@@ -731,11 +735,16 @@ impl Page {
                 },
                 None => s.code,
             };
+            let t = std::time::Instant::now();
+            let bytes = code.len();
             if let Some(js) = &mut self.js {
                 js.run(s.node, &code, &path, s.module);
                 if s.src.is_some() {
                     js.loaded(s.node, true);
                 }
+            }
+            if std::env::var_os("CAIUS_TRACE").is_some() {
+                eprintln!("trace: script {:.1} ms, {bytes} bytes, {path}", t.elapsed().as_secs_f64() * 1000.0);
             }
             self.after_scripts();
         }

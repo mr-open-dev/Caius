@@ -10,7 +10,11 @@ Workloads (each run is a whole command, as a user would start it):
   reply    - answer one message ("Say hello.") through the mock model server
 
 Time: runs are interleaved (caius, blood, caius, blood, ...) so drift on the shared runner
-affects both alike. Memory: peak resident memory (RSS) of the answering process.
+affects both alike. Memory: peak resident memory (RSS) of the answering process, read from GNU
+`time -f %M`, which reports the child's own high-water mark. A `wait4` rusage from this Python
+process would not do: Linux starts a child's `ru_maxrss` at the forking parent's RSS (~23 MB for
+the interpreter), so it would report this script instead of the tool. Without GNU time the memory
+column is left empty rather than guessed.
 
 A run only counts when the output holds the expected reply and the model server got the request.
 
@@ -19,6 +23,7 @@ Usage: compare_blood.py --caius PATH --blood PATH [--runs 11] [--out DIR] [--por
 import argparse
 import json
 import os
+import shutil
 import statistics
 import subprocess
 import sys
@@ -32,10 +37,39 @@ PROMPT = "Say hello."
 EXPECTED = "same fixed benchmark answer"
 
 
+def gnu_time():
+    """Path to GNU `time`, or None when this machine has no such program."""
+    for candidate in ("/usr/bin/time", shutil.which("time")):
+        if candidate and Path(candidate).is_file() and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def peak_memory_kb(tool, cmd, env, cwd, repeats=3):
+    """Median peak RSS of `cmd`, measured by GNU time; None when the tool is missing."""
+    time_bin = gnu_time()
+    if time_bin is None:
+        return None
+    with tempfile.TemporaryDirectory() as scratch:
+        readings = []
+        for index in range(repeats):
+            report = Path(scratch) / f"rss-{tool}-{index}.txt"
+            done = subprocess.run([time_bin, "-f", "%M", "-o", str(report), "--"] + cmd,
+                                  env=env, cwd=cwd, stdin=subprocess.DEVNULL,
+                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if done.returncode != 0 or not report.exists():
+                continue
+            for line in reversed(report.read_text().splitlines()):
+                if line.strip().isdigit():
+                    readings.append(int(line.strip()))
+                    break
+        return statistics.median(readings) if readings else None
+
+
 class Run:
     """The result of one whole command."""
 
-    def __init__(self, elapsed_ms, returncode, stdout, stderr, peak_kb):
+    def __init__(self, elapsed_ms, returncode, stdout, stderr, peak_kb=None):
         self.elapsed_ms = elapsed_ms
         self.returncode = returncode
         self.stdout = stdout
@@ -55,7 +89,7 @@ def wait_for(url, seconds=30):
 
 
 def timed(cmd, env, cwd):
-    """Runs the command to the end; returns time and the process's own peak memory."""
+    """Runs the command to the end and returns how long it took (its rusage is not used: see above)."""
     with tempfile.TemporaryFile() as fo, tempfile.TemporaryFile() as fe:
         start = time.perf_counter()
         proc = subprocess.Popen(cmd, env=env, cwd=cwd, stdin=subprocess.DEVNULL,
@@ -66,7 +100,7 @@ def timed(cmd, env, cwd):
         fe.seek(0)
         return Run(elapsed, os.waitstatus_to_exitcode(status),
                    fo.read().decode(errors="replace"),
-                   fe.read().decode(errors="replace"), usage.ru_maxrss)
+                   fe.read().decode(errors="replace"), None)
 
 
 def requests_logged(log):
@@ -135,7 +169,6 @@ def main():
         blood_reply = [args.blood, "-p"] + reply
 
         times = {"caius startup": [], "blood startup": [], "caius reply": [], "blood reply": []}
-        memory = {"caius reply": [], "blood reply": []}
         failures = []
 
         def check(name, run, before):
@@ -169,7 +202,13 @@ def main():
                 run = timed(cmd, env, folder)
                 if check(f"{label} reply (run {i + 1})", run, before):
                     times[f"{label} reply"].append(run.elapsed_ms)
-                    memory[f"{label} reply"].append(run.peak_kb)
+
+        peak = {
+            "caius reply": peak_memory_kb("caius", caius_reply, caius_env, folder),
+            "blood reply": peak_memory_kb("blood", blood_reply, blood_env, folder),
+        }
+        if gnu_time() is None:
+            print("::notice::GNU time is missing, so peak memory is not reported")
 
         if failures:
             for line in failures:
@@ -183,12 +222,15 @@ def main():
                 "workload": "startup",
                 "ms": stats(times[f"{label} startup"]),
             })
-            rows.append({
+            row = {
                 "tool": label,
                 "workload": "reply",
                 "ms": stats(times[f"{label} reply"]),
-                "peak_memory_mb": round(statistics.median(memory[f"{label} reply"]) / 1024, 1),
-            })
+            }
+            measured = peak[f"{label} reply"]
+            if measured:
+                row["peak_memory_mb"] = round(measured / 1024, 1)
+            rows.append(row)
 
         (out / "results.json").write_text(json.dumps(rows, indent=2) + "\n")
         write_summary(out, rows, args)
@@ -240,10 +282,15 @@ def write_summary(out, rows, args):
         "Both binaries: `--version` for start-up, then `-p \"Say hello.\" --chat --provider bench "
         "--model bench-model` for a reply, each against `scripts/bench/mock_model.py`.",
         "",
-        "The Rust build keeps its background daemon between runs (as it does on a real machine), so its "
-        "reply rows are warm after the first run; the Blood port starts a fresh process every time, "
-        "because it has no daemon client path yet. Read the reply rows with that in mind: they compare "
-        "the two programs as they run, not two identical cache states.",
+        "Each row is one whole command, as a user starts it: start-up measures process start plus "
+        "`--version`, a reply measures process start, the request through the local mock model server, "
+        "the answer, and whatever bookkeeping the tool does before it exits.",
+        "",
+        "The two programs do not do identical work behind that command. The Rust build serves `-p` "
+        "through its background daemon (`caiusd`) and records the session, messages and usage in "
+        "SQLite; the Blood port answers in-process and keeps its state in one JSON file under "
+        "`CAIUS_HOME`. Peak memory comes from GNU `time -f %M` on the answering process, and is left "
+        "empty when the runner has no GNU time.",
         "",
     ]
     (out / "summary.md").write_text("\n".join(lines))

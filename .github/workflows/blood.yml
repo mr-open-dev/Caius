@@ -131,9 +131,11 @@ jobs:
         run: echo "OUT=$RUNNER_TEMP/blood-speed" >> "$GITHUB_ENV"
 
       - name: Install Clang
+        # GNU time measures the peak memory of each tool: a child's rusage would report this runner.
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang
+          sudo apt-get install -y clang time
+          /usr/bin/time -f 'gnu time ok (%M kB)' true
 
       - name: Install the Blood toolchain
         run: |

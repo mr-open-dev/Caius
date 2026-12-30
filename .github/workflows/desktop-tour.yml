@@ -144,9 +144,9 @@ jobs:
           cat "$RUNNER_TEMP/tour/export.log"
           SESSION_TEXT=$(grep -rh . "$E" 2>/dev/null || true)
           fail=0
-          printf '%s' "$SESSION_TEXT" | grep -qi "banana" && echo "PASS skill used: banana" || { echo "FAIL skill used"; fail=1; }
+          if printf '%s' "$SESSION_TEXT" | grep -qi "banana"; then echo "PASS skill used: banana"; else echo "FAIL skill used"; fail=1; fi
           # 56211 is the answer; the prompt only has the sum, so the answer must come from running the command.
-          printf '%s' "$SESSION_TEXT" | grep -q "56211" && echo "PASS command ran: 123*457 = 56211" || { echo "FAIL command ran"; fail=1; }
+          if printf '%s' "$SESSION_TEXT" | grep -q "56211"; then echo "PASS command ran: 123*457 = 56211"; else echo "FAIL command ran"; fail=1; fi
           exit $fail
 
       - name: Commit the screenshots to this branch (small PNG files only)

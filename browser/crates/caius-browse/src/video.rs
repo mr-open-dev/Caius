@@ -99,20 +99,35 @@ pub fn fetch_to_disk(
     Ok(start)
 }
 
-/// Starts a background download of `video` into `dir`, then makes a poster from the first chunk.
-/// Returns the poster path if one was made. The rest of the download keeps going on its own thread.
-pub fn start(net: crate::net::Net, page: url::Url, video: url::Url, dir: PathBuf) -> Option<PathBuf> {
-    std::fs::create_dir_all(&dir).ok()?;
-    let file = dir.join("video.bin");
-    let poster = dir.join("poster.png");
-    let (tx, rx) = std::sync::mpsc::channel::<()>();
-    let f2 = file.clone();
+/// Starts a background download of `video` into `dir` and returns a handle to its poster.
+/// The poster is made from the first chunk if that has the frame. Some MP4 files keep their
+/// index at the end, so the first chunk has no frame: then the poster is made once the whole
+/// file is on disk. The handle resolves to `None` only if no frame can be read at all.
+pub fn start(
+    net: crate::net::Net,
+    page: url::Url,
+    video: url::Url,
+    dir: PathBuf,
+) -> std::thread::JoinHandle<Option<PathBuf>> {
     std::thread::spawn(move || {
-        if let Err(e) = fetch_to_disk(&net, &page, &video, &f2, Some(tx)) {
-            eprintln!("video download stopped: {e}");
+        std::fs::create_dir_all(&dir).ok()?;
+        let file = dir.join("video.bin");
+        let poster = dir.join("poster.png");
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        let (f2, n2, p2, v2) = (file.clone(), net.clone(), page.clone(), video.clone());
+        let download = std::thread::spawn(move || {
+            let r = fetch_to_disk(&n2, &p2, &v2, &f2, Some(tx));
+            if let Err(e) = &r {
+                eprintln!("video download stopped: {e}");
+            }
+            r
+        });
+        // Wait until the first chunk is on disk. If the download fails before it, there is no poster.
+        if rx.recv().is_ok() && first_frame(&file, &poster).is_ok() {
+            return Some(poster);
         }
-    });
-    // Wait only until the first chunk is on disk. If the download fails before it, there is no poster.
-    rx.recv().ok()?;
-    first_frame(&file, &poster).ok()
+        // No frame in the first chunk: the index is at the end, so wait for the whole file.
+        download.join().ok()?.ok()?;
+        first_frame(&file, &poster).ok()
+    })
 }

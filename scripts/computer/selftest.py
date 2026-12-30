@@ -28,7 +28,6 @@ def check(name, ok, detail):
     results.append((name, ok, detail))
     tail = " ".join(str(detail).split())[-300:]
     print(f"{'PASS' if ok else 'FAIL'} {name}: {tail}", flush=True)
-    print(f"::notice title={'PASS' if ok else 'FAIL'}: {name}::{tail.replace('%', '%25')}", flush=True)
 
 
 def ask(prompt):
@@ -97,6 +96,10 @@ check("export", code == 0, out)
 
 passed = sum(1 for _, ok, _ in results if ok)
 print(f"\n{passed} of {len(results)} checks passed", flush=True)
+# One annotation with every check: GitHub shows only the first few notices of a step.
+lines = [f"{'PASS' if ok else 'FAIL'} {name}" for name, ok, _ in results]
+body = f"{passed} of {len(results)} checks passed%0A" + "%0A".join(lines)
+print(f"::notice title=Caius computer checks::{body}", flush=True)
 summary = os.environ.get("GITHUB_STEP_SUMMARY")
 if summary:
     with open(summary, "a", encoding="utf-8") as f:

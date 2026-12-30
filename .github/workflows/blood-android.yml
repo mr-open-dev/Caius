@@ -253,7 +253,7 @@ jobs:
             echo "page bytes: $(printf '%s' "$page" | wc -c)"
             echo "page tail: $(printf '%s' "$page" | tail -c 120)"
             case "$page" in *'name="viewport"'*) echo "ok    arm64 page is sized for a phone" ;; *) echo "FAIL  arm64 page is sized for a phone"; fail=1 ;; esac
-            case "$page" in *'onclick="ask()"*'*) echo "ok    arm64 page's button has a handler" ;; *) echo "FAIL  arm64 page's button has a handler"; fail=1 ;; esac
+            if printf '%s' "$page" | grep -q 'onclick="ask()"'; then echo "ok    arm64 page's button has a handler"; else echo "FAIL  arm64 page's button has a handler"; fail=1; fi
             headers="$(curl -s -D - -o /dev/null http://127.0.0.1:3198/artifact/a-1 | tr 'A-Z' 'a-z')"
             case "$headers" in *"content-security-policy: default-src 'none'"*) echo "ok    arm64 artifact carries the policy" ;; *) echo "FAIL  arm64 artifact carries the policy"; fail=1 ;; esac
             kill $pid 2>/dev/null

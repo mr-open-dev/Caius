@@ -101,8 +101,10 @@ jobs:
           DISPLAY=:99 xdotool key Return || true
           sleep 90
           DISPLAY=:99 import -window root "$T/04-reply.png"
-          # Use the installed skill with /tour-skill in the chat. Once a chat has messages the box is at the bottom (about 700, 835).
-          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 835 click 1 || true
+          # Use the installed skill with /tour-skill in a new chat (an empty chat keeps the box at about 700, 517).
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 120 74 click 1 || true
+          sleep 4
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 517 click 1 || true
           sleep 1
           DISPLAY=:99 xdotool type --delay 60 "/tour-skill what is the tour word?" || true
           DISPLAY=:99 xdotool key Return || true
@@ -111,7 +113,7 @@ jobs:
           # Ask the local model to run a command with its tool.
           DISPLAY=:99 xdotool mousemove --window "$WIN" 700 835 click 1 || true
           sleep 1
-          DISPLAY=:99 xdotool type --delay 60 "Use the run_command tool to run this shell command: echo \$((123*457))" || true
+          DISPLAY=:99 xdotool type --delay 60 "Call the run_command tool with the command echo \$((123*457)), then tell me the output." || true
           DISPLAY=:99 xdotool key Return || true
           sleep 60
           # If the run asks first, allow it once (the Allow once button sits above the box).

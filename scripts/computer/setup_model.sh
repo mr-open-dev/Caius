@@ -22,7 +22,7 @@ MODEL="$MODEL_DIR/qwen2.5-3b-instruct-q4_k_m.gguf"
 curl -fL --retry 3 -o "$MODEL" \
   "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf"
 
-LD_LIBRARY_PATH="$LIBDIR" nohup "$SERVER" -m "$MODEL" --host 127.0.0.1 --port 8080 -c 8192 \
+LD_LIBRARY_PATH="$LIBDIR" nohup "$SERVER" -m "$MODEL" --host 127.0.0.1 --port 8080 -c 8192 --jinja \
   > "$HOME_DIR/logs-llama.txt" 2>&1 &
 echo "$!" > "$HOME_DIR/llama.pid"
 

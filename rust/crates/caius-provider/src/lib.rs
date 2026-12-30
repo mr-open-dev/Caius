@@ -343,11 +343,28 @@ fn stream_error(v: &Value) -> ProviderError {
 
 const CUT: &str = "the connection closed before the reply was complete";
 
+/// Removes a leading byte-order mark from the first chunk. RUSTSEC-2026-0733: eventsource-stream panics
+/// when a stream starts with one, and a server controls that. The event format allows the mark, so it is
+/// removed here instead of being passed on.
+fn without_bom<B: AsRef<[u8]>, E>(s: impl Stream<Item = Result<B, E>> + Send) -> impl Stream<Item = Result<Vec<u8>, E>> + Send {
+    let mut first = true;
+    s.map(move |c| {
+        c.map(|b| {
+            let mut v = b.as_ref().to_vec();
+            if std::mem::take(&mut first) && v.starts_with(&[0xEF, 0xBB, 0xBF]) {
+                v.drain(..3);
+            }
+            v
+        })
+    })
+}
+
+
 async fn read_anthropic<B: AsRef<[u8]>>(
     s: impl Stream<Item = reqwest::Result<B>> + Send,
     tx: &Tx,
 ) -> Result<(), ProviderError> {
-    let mut s = Box::pin(s.eventsource());
+    let mut s = Box::pin(without_bom(s).eventsource());
     let mut call: Option<(String, String, String)> = None;
     let (mut usage, mut truncated) = (Usage::default(), false);
     while let Some(ev) = s.next().await {
@@ -403,7 +420,7 @@ async fn read_openai<B: AsRef<[u8]>>(
     s: impl Stream<Item = reqwest::Result<B>> + Send,
     tx: &Tx,
 ) -> Result<(), ProviderError> {
-    let mut s = Box::pin(s.eventsource());
+    let mut s = Box::pin(without_bom(s).eventsource());
     let mut calls: Vec<(u64, String, String, String)> = vec![];
     let mut finish: Option<String> = None;
     while let Some(ev) = s.next().await {
@@ -669,5 +686,17 @@ mod tests {
                 assert_eq!(retry_after, Some(7));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod bom {
+    use super::*;
+
+    #[test]
+    fn a_leading_byte_order_mark_is_removed_from_the_first_chunk_only() {
+        let chunks = vec![Ok::<_, ()>(b"\xEF\xBB\xBFdata: a\n\n".to_vec()), Ok(b"\xEF\xBB\xBFdata: b\n\n".to_vec())];
+        let out: Vec<_> = futures::executor::block_on(without_bom(futures::stream::iter(chunks)).collect());
+        assert_eq!(out, vec![Ok(b"data: a\n\n".to_vec()), Ok(b"\xEF\xBB\xBFdata: b\n\n".to_vec())]);
     }
 }

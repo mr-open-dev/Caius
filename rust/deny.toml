@@ -7,10 +7,9 @@ yanked = "warn"
 # Direct dependencies must be maintained. Indirect ones are listed in docs/HANDOFF.md.
 unmaintained = "workspace"
 ignore = [
-  # zbus 5.19.0 (through the Linux keyring store). The flaw is a D-Bus message that cuts a program off from the bus,
-  # which can stop the Linux keyring for a while, but it does not expose secrets. Upgrade to zbus 5.19.1 or newer
-  # (cargo update -p zbus) and remove this line.
-  { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.0 via keyring; upgrade to 5.19.1 pending cargo update" },
+  # RUSTSEC-2026-0733 (eventsource-stream, no fixed release yet). caius-provider removes a leading byte-order mark
+  # before the parser sees the stream (without_bom), which is the advisory's own mitigation.
+  { id = "RUSTSEC-2026-0733", reason = "no release has the fix; caius-provider strips the byte-order mark first" },
 ]
 
 [licenses]

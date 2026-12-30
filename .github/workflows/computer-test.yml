@@ -45,7 +45,7 @@ jobs:
             -H "Authorization: Bearer $GEMINI_API_KEY" -H 'Content-Type: application/json' \
             -d '{"model":"gemini-3.8-flash","messages":[{"role":"user","content":"Reply with pong."}]}' \
             https://generativelanguage.googleapis.com/v1beta/openai/chat/completions)
-          body=$(head -c 300 "$RUNNER_TEMP/gemini.json" | sed "s/$GEMINI_API_KEY/[key]/g" | tr '\n' ' ')
+          body=$(python3 scripts/computer/gemini_status.py "$RUNNER_TEMP/gemini.json" "$GEMINI_API_KEY")
           echo "::notice title=Gemini check::HTTP $code: $body"
       - name: Allow the test to use tools
         run: |

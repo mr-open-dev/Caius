@@ -142,17 +142,23 @@ jobs:
       - name: Read a page through the browser policy
         run: |
           {
+            set +e
             bin="$RUNNER_TEMP/blood-check/caius-browse"
             if [ -d "$bin" ]; then bin="$(find "$bin" -type f -perm -u+x | head -n 1)"; fi
             if [ ! -x "$bin" ]; then
               echo "::error::the browser build produced no executable"
-              ls -lR "$RUNNER_TEMP/blood-check" || true
+              ls -lR "$RUNNER_TEMP/blood-check"
+              echo "checks complete (fail=1)"
               exit 1
             fi
             site="$RUNNER_TEMP/blood-check/site"
             mkdir -p "$site"
             printf '%s\n' '<!doctype html><html><head><title>Doc</title><style>p{color:red}</style></head><body><h1>Heading</h1><p>One &amp; two<script>fetch("http://169.254.169.254")</script></p><ul><li>first</li><li>second</li></ul></body></html>' > "$site/page.html"
             (cd "$site" && python3 -m http.server 8799 --bind 127.0.0.1 > "$RUNNER_TEMP/blood-check/browse-server.log" 2>&1 &)
+            for _ in $(seq 1 60); do
+              if curl -fsS -o /dev/null http://127.0.0.1:8799/page.html 2>/dev/null; then break; fi
+              sleep 0.25
+            done
             fail=0
             pass() { echo "ok    $1"; }
             miss() { echo "FAIL  $1: $2"; fail=1; }
@@ -162,12 +168,15 @@ jobs:
                 *) miss "$1" "$2" ;;
               esac
             }
-            refuse() {
-              name="$1"; shift
-              out="$("$@" 2>&1)"; code=$?
-              if [ $code -eq 2 ]; then pass "$name"; else miss "$name (exit $code)" "$out"; fi
+            # The program exits non-zero when it refuses, which is the point of those checks.
+            run_bin() {
+              label="$1"; shift
+              out="$("$@" 2>&1)"
+              code=$?
+              echo "--- $label (exit $code)"
+              echo "$out"
             }
-            out="$("$bin" --text "http://127.0.0.1:8799/page.html" 2>&1)"
+            run_bin "--text" "$bin" --text "http://127.0.0.1:8799/page.html"
             want "reads a page as text: headings" "$out" "Heading"
             want "reads a page as text: entities" "$out" "One & two"
             want "reads a page as text: list items" "$out" "- first"
@@ -175,19 +184,21 @@ jobs:
               *"<p>"*|*"color:red"*|*fetch*) miss "drops markup, styles and scripts" "$out" ;;
               *) pass "drops markup, styles and scripts" ;;
             esac
-            out="$("$bin" "http://127.0.0.1:8799/page.html" 2>&1)"
+            run_bin "plain" "$bin" "http://127.0.0.1:8799/page.html"
             want "page text is fenced as data" "$out" "begin page text:"
-            out="$("$bin" --agent "http://127.0.0.1:8799/page.html" 2>&1)"; code=$?
-            if [ $code -eq 2 ]; then want "an agent must ask before a local page" "$out" "on this computer or in its network"; else miss "an agent must ask before a local page" "exit $code: $out"; fi
-            refuse "javascript: refused" "$bin" "javascript:alert(1)"
-            refuse "file: refused" "$bin" "file:///etc/passwd"
-            out="$("$bin" --policy 2>&1)"
+            run_bin "agent" "$bin" --agent "http://127.0.0.1:8799/page.html"
+            if [ "$code" = 2 ]; then want "an agent must ask before a local page" "$out" "on this computer or in its network"; else miss "an agent must ask before a local page" "exit $code"; fi
+            run_bin "javascript:" "$bin" "javascript:alert(1)"
+            if [ "$code" = 2 ]; then pass "javascript: is refused"; else miss "javascript: is refused" "exit $code"; fi
+            run_bin "file:" "$bin" "file:///etc/passwd"
+            if [ "$code" = 2 ]; then pass "file: is refused"; else miss "file: is refused" "exit $code"; fi
+            run_bin "--policy" "$bin" --policy
             want "the policy table names the metadata address" "$out" "169.254.169.254"
             want "the policy table names a tracker" "$out" "google-analytics"
             want "the policy table asks for the agent" "$out" "Open "
-            pkill -f "http.server 8799" 2>/dev/null || true
+            pkill -f "http.server 8799" 2>/dev/null
             echo "--- server log"
-            cat "$RUNNER_TEMP/blood-check/browse-server.log" 2>/dev/null || true
+            cat "$RUNNER_TEMP/blood-check/browse-server.log" 2>/dev/null
             echo "--- checks complete (fail=$fail)"
             exit $fail
           } > "$RUNNER_TEMP/blood-check/browse-smoke.txt" 2>&1

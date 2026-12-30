@@ -60,8 +60,8 @@ jobs:
           mkdir -p "$OUT"
           echo "ANDROID_HOME=${ANDROID_HOME:-}"
           echo "ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-}"
-          ls -1 "${ANDROID_HOME:-/usr/local/lib/android/sdk}" 2>/dev/null | sed 's/^/  sdk: /'
-          ls -1 "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" 2>/dev/null | sed 's/^/  ndk: /'
+          find "${ANDROID_HOME:-/usr/local/lib/android/sdk}" -maxdepth 1 -mindepth 1 -printf '  sdk: %f\n' 2>/dev/null
+          find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" -maxdepth 1 -mindepth 1 -printf '  ndk: %f\n' 2>/dev/null
 
       # Blood reads ANDROID_NDK_HOME (or ANDROID_HOME) when it links an Android target, and the runner
       # keeps several NDKs, so pick the newest one that actually has a toolchain in it.
@@ -72,7 +72,7 @@ jobs:
               [ -n "$d" ] || continue
               if [ -f "$d/source.properties" ]; then echo "$d"; return 0; fi
               if [ -d "$d" ]; then
-                latest="$(ls -1 "$d" 2>/dev/null | sort -V | tail -n 1)"
+                latest="$(find "$d" -maxdepth 1 -mindepth 1 -type d -printf '%f\n' 2>/dev/null | sort -V | tail -n 1)"
                 if [ -n "$latest" ] && [ -d "$d/$latest" ]; then echo "$d/$latest"; return 0; fi
               fi
             done
@@ -82,7 +82,7 @@ jobs:
           echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=${ANDROID_HOME:-$ndk/../}" >> "$GITHUB_ENV"
           echo "using NDK: $ndk"
-          ls "$ndk/toolchains/llvm/prebuilt" 2>/dev/null | sed 's/^/  toolchain: /'
+          find "$ndk/toolchains/llvm/prebuilt" -maxdepth 1 -mindepth 1 -printf '  toolchain: %f\n' 2>/dev/null
 
       - name: Build the shell for android-arm64
         working-directory: blood
@@ -123,7 +123,7 @@ jobs:
           lib="blood/android/app/src/main/jniLibs/$ABI/$PACKAGED_NAME"
           mkdir -p "$(dirname "$lib")"
           cp "$bin" "$lib"
-          ls -l "$lib" | tee "$OUT/android-staged.txt"
+          stat -c '%n  %s bytes' "$lib" | tee "$OUT/android-staged.txt"
 
       - name: Set up the JDK
         uses: actions/setup-java@v4
@@ -197,7 +197,8 @@ jobs:
       - name: Run the arm64 build under QEMU
         continue-on-error: true
         run: |
-          {
+          status=0
+          if ! (
             set +e
             sudo apt-get install -y qemu-user-static libc6-arm64-cross libc6-dev-arm64-cross gcc-aarch64-linux-gnu
             working="$OUT/qemu"
@@ -231,11 +232,11 @@ jobs:
             out="$("$QEMU" -L "$sysroot" "$browse" --policy 2>&1)"; code=$?
             echo "browse --policy exit: $code"
             echo "$out" | head -n 6
-            if [ $code -ne 0 ]; then fail=1; fi
+            if [ "$code" -ne 0 ]; then fail=1; fi
             case "$out" in *"169.254.169.254"*) echo "ok    arm64 policy names the metadata address" ;; *) echo "FAIL  arm64 policy names the metadata address"; fail=1 ;; esac
             case "$out" in *"is in your own network"*) echo "ok    arm64 refuses a public page reaching into the network" ;; *) echo "FAIL  arm64 refuses a public page reaching into the network"; fail=1 ;; esac
             out="$("$QEMU" -L "$sysroot" "$browse" "file:///etc/passwd" 2>&1)"; code=$?
-            if [ $code = 2 ]; then echo "ok    arm64 refuses file:"; else echo "FAIL  arm64 refuses file: (exit $code) $out"; fail=1; fi
+            if [ "$code" = 2 ]; then echo "ok    arm64 refuses file:"; else echo "FAIL  arm64 refuses file: (exit $code) $out"; fail=1; fi
             home="$working/home"
             mkdir -p "$home/data"
             printf '%s\n' '{"providers":[],"default_provider":"","default_model":"","next_id":2,"sessions":[{"id":"s-1","title":"arm64 session"}],"memories":[],"decisions":[],"projects":[],"mcps":[],"skills":[],"devices":[],"routines":[],"artifacts":[{"id":"a-1","kind":"html","body":"<h1>arm</h1>"}],"trusts":[],"usage":[]}' > "$home/data/caius-state.json"
@@ -254,16 +255,15 @@ jobs:
             echo "page tail: $(printf '%s' "$page" | tail -c 120)"
             case "$page" in *'name="viewport"'*) echo "ok    arm64 page is sized for a phone" ;; *) echo "FAIL  arm64 page is sized for a phone"; fail=1 ;; esac
             if printf '%s' "$page" | grep -q 'onclick="ask()"'; then echo "ok    arm64 page's button has a handler"; else echo "FAIL  arm64 page's button has a handler"; fail=1; fi
-            headers="$(curl -s -D - -o /dev/null http://127.0.0.1:3198/artifact/a-1 | tr 'A-Z' 'a-z')"
+            headers="$(curl -s -D - -o /dev/null http://127.0.0.1:3198/artifact/a-1 | tr '[:upper:]' '[:lower:]')"
             case "$headers" in *"content-security-policy: default-src 'none'"*) echo "ok    arm64 artifact carries the policy" ;; *) echo "FAIL  arm64 artifact carries the policy"; fail=1 ;; esac
-            kill $pid 2>/dev/null
-            wait $pid 2>/dev/null
+            kill "$pid" 2>/dev/null
+            wait "$pid" 2>/dev/null
             echo "--- checks complete (fail=$fail)"
-            exit $fail
-          } > "$OUT/arm64-run.txt" 2>&1
-          status=$?
+            exit "$fail"
+          ) > "$OUT/arm64-run.txt" 2>&1; then status=1; fi
           cat "$OUT/arm64-run.txt"
-          exit $status
+          exit "$status"
 
       - name: Publish the APK report
         if: always()

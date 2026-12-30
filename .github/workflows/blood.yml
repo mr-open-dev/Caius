@@ -141,7 +141,8 @@ jobs:
 
       - name: Read a page through the browser policy
         run: |
-          {
+          status=0
+          if ! (
             set +e
             bin="$RUNNER_TEMP/blood-check/caius-browse"
             if [ -d "$bin" ]; then bin="$(find "$bin" -type f -perm -u+x | head -n 1)"; fi
@@ -202,11 +203,10 @@ jobs:
             echo "--- server log"
             cat "$RUNNER_TEMP/blood-check/browse-server.log" 2>/dev/null
             echo "--- checks complete (fail=$fail)"
-            exit $fail
-          } > "$RUNNER_TEMP/blood-check/browse-smoke.txt" 2>&1
-          status=$?
+            exit "$fail"
+          ) > "$RUNNER_TEMP/blood-check/browse-smoke.txt" 2>&1; then status=1; fi
           cat "$RUNNER_TEMP/blood-check/browse-smoke.txt"
-          exit $status
+          exit "$status"
 
       - name: Publish the browser smoke run
         if: always()
@@ -236,7 +236,8 @@ jobs:
 
       - name: Drive the desktop shell over loopback
         run: |
-          {
+          status=0
+          if ! (
             bin="$RUNNER_TEMP/blood-check/caius-desktop"
             if [ -d "$bin" ]; then bin="$(find "$bin" -type f -perm -u+x | head -n 1)"; fi
             if [ ! -x "$bin" ]; then
@@ -253,7 +254,7 @@ jobs:
             fail=0
             for _ in $(seq 1 60); do
               if curl -fsS -o /dev/null http://127.0.0.1:3199/status; then break; fi
-              if ! kill -0 $pid 2>/dev/null; then echo "::error::the shell exited before it answered"; break; fi
+              if ! kill -0 "$pid" 2>/dev/null; then echo "::error::the shell exited before it answered"; break; fi
               sleep 0.25
             done
             pass() { echo "ok    $1"; }
@@ -281,7 +282,7 @@ jobs:
               if [ "$code" = "$4" ]; then pass "$1"; else miss "$1" "got $code want $4"; fi
             }
             check_header() {
-              headers="$(curl -s -D - -o /dev/null "$2" | tr 'A-Z' 'a-z')"
+              headers="$(curl -s -D - -o /dev/null "$2" | tr '[:upper:]' '[:lower:]')"
               case "$headers" in
                 *"$3"*) pass "$1" ;;
                 *) miss "$1" "$headers" ;;
@@ -311,16 +312,15 @@ jobs:
             check_code   "file url refused"      'http://127.0.0.1:3199/open?url=file:///etc/passwd' 400
             check_code   "unknown route 404"     http://127.0.0.1:3199/proxy 404
             # `set -e` is on: the shell is expected to die from the signal, and `wait` reports that.
-            kill $pid 2>/dev/null || true
-            wait $pid 2>/dev/null || true
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
             echo "--- shell output"
             cat "$RUNNER_TEMP/blood-check/desktop.log"
             echo "--- checks complete (fail=$fail)"
-            exit $fail
-          } > "$RUNNER_TEMP/blood-check/desktop-smoke.txt" 2>&1
-          status=$?
+            exit "$fail"
+          ) > "$RUNNER_TEMP/blood-check/desktop-smoke.txt" 2>&1; then status=1; fi
           cat "$RUNNER_TEMP/blood-check/desktop-smoke.txt"
-          exit $status
+          exit "$status"
 
       - name: Publish the desktop smoke run
         if: always()
@@ -373,7 +373,7 @@ jobs:
           blood build caius.main -o "$OUT/caius-blood" 2>&1 | tee "$OUT/blood-build.txt"
           status=${PIPESTATUS[0]}
           set -e
-          if [ $status -ne 0 ]; then exit $status; fi
+          if [ "$status" -ne 0 ]; then exit "$status"; fi
           # `-o` may name a file or a folder; accept either and fail loudly if neither appears.
           bin="$OUT/caius-blood"
           if [ -d "$bin" ]; then bin="$(find "$bin" -type f -perm -u+x | head -n 1)"; fi
@@ -409,7 +409,7 @@ jobs:
             --runs 11 --out "$OUT/results" > "$OUT/bench.txt" 2>&1
           status=$?
           cat "$OUT/bench.txt"
-          if [ $status -ne 0 ]; then tail -n 40 "$OUT/bench.txt" | sed 's/^/::error::/'; fi
+          if [ "$status" -ne 0 ]; then tail -n 40 "$OUT/bench.txt" | sed 's/^/::error::/'; fi
           exit $status
 
       - name: Show the results in the run summary

@@ -25,11 +25,31 @@ jobs:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
         with: { workspaces: rust }
-      - run: cargo fmt --all --check
+      # Each of these three can print a page of detail that the run page hides, so publish the part
+      # that matters as an annotation, the way the longer steps below already do.
+      - name: Format the Rust side
+        run: |
+          status=0
+          if ! cargo fmt --all --check > "$RUNNER_TEMP/fmt.txt" 2>&1; then status=1; fi
+          tail -n 40 "$RUNNER_TEMP/fmt.txt"
+          if [ "$status" -ne 0 ]; then python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "cargo fmt wants these changes" "$RUNNER_TEMP/fmt.txt" 60; fi
+          exit "$status"
         working-directory: rust
-      - run: cargo clippy --locked --all-targets --features caius-composio/native -- -D warnings
+      - name: Lint the Rust side
+        run: |
+          status=0
+          if ! cargo clippy --locked --all-targets --features caius-composio/native -- -D warnings > "$RUNNER_TEMP/clippy.txt" 2>&1; then status=1; fi
+          tail -n 40 "$RUNNER_TEMP/clippy.txt"
+          if [ "$status" -ne 0 ]; then python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "clippy failed" "$RUNNER_TEMP/clippy.txt" 60; fi
+          exit "$status"
         working-directory: rust
-      - run: cargo test --locked --features caius-composio/native
+      - name: Test the Rust side
+        run: |
+          status=0
+          if ! cargo test --locked --features caius-composio/native > "$RUNNER_TEMP/test.txt" 2>&1; then status=1; fi
+          grep -E "^(error|warning: unused|test result|failures:|---- )" "$RUNNER_TEMP/test.txt" | tail -n 40
+          if [ "$status" -ne 0 ]; then python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "cargo test failed" "$RUNNER_TEMP/test.txt" 80; fi
+          exit "$status"
         working-directory: rust
 
   interface:

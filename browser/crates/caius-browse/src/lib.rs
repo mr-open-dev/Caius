@@ -26,6 +26,7 @@ pub mod read;
 pub mod review;
 #[cfg(feature = "net")]
 pub mod tools;
+pub mod video;
 
 pub use blitz_dom::{FontContext, NodeId};
 pub use js::{Answer, NoOutside, Outside, Request};

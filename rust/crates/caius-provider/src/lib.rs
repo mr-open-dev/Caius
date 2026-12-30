@@ -449,8 +449,16 @@ async fn read_openai<B: AsRef<[u8]>>(
                 calls.push((idx, String::new(), String::new(), String::new()));
             }
             if let Some(slot) = calls.iter_mut().find(|x| x.0 == idx) {
+                // Keep a signature that came earlier (see convert::SIG).
+                let kept = slot.1.find(convert::SIG).map(|p| slot.1[p..].to_string()).unwrap_or_default();
                 if let Some(id) = t["id"].as_str().filter(|s| !s.is_empty()) {
-                    slot.1 = id.into();
+                    slot.1 = format!("{id}{kept}");
+                }
+                if let Some(sig) = t["extra_content"]["google"]["thought_signature"].as_str().filter(|s| !s.is_empty())
+                    && !slot.1.contains(convert::SIG)
+                {
+                    slot.1.push_str(convert::SIG);
+                    slot.1.push_str(sig);
                 }
                 slot.2.push_str(t["function"]["name"].as_str().unwrap_or(""));
                 match &t["function"]["arguments"] {

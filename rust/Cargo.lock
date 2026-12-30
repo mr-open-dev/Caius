@@ -834,7 +834,7 @@ dependencies = [
 
 [[package]]
 name = "caius-agent"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -873,7 +873,7 @@ dependencies = [
 
 [[package]]
 name = "caius-android"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "caius-client",
@@ -893,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "caius-app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "caius-client",
@@ -910,7 +910,7 @@ dependencies = [
 
 [[package]]
 name = "caius-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -934,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "caius-client"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "caius-config",
@@ -948,7 +948,7 @@ dependencies = [
 
 [[package]]
 name = "caius-composio"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "caius-protocol",
@@ -964,7 +964,7 @@ dependencies = [
 
 [[package]]
 name = "caius-config"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "caius-types",
  "directories",
@@ -980,14 +980,14 @@ dependencies = [
 
 [[package]]
 name = "caius-handoff"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "caius-index"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake3",
  "caius-types",
@@ -1004,7 +1004,7 @@ dependencies = [
 
 [[package]]
 name = "caius-link"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
@@ -1012,7 +1012,7 @@ dependencies = [
 
 [[package]]
 name = "caius-map"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "ignore",
  "serde",
@@ -1021,7 +1021,7 @@ dependencies = [
 
 [[package]]
 name = "caius-mcp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake3",
  "caius-types",
@@ -1035,7 +1035,7 @@ dependencies = [
 
 [[package]]
 name = "caius-memory"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "caius-store",
  "caius-types",
@@ -1046,7 +1046,7 @@ dependencies = [
 
 [[package]]
 name = "caius-policy"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "caius-types",
  "proptest",
@@ -1055,7 +1055,7 @@ dependencies = [
 
 [[package]]
 name = "caius-protocol"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "caius-types",
  "proptest",
@@ -1065,7 +1065,7 @@ dependencies = [
 
 [[package]]
 name = "caius-provider"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "caius-config",
@@ -1085,7 +1085,7 @@ dependencies = [
 
 [[package]]
 name = "caius-remote"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1101,7 +1101,7 @@ dependencies = [
 
 [[package]]
 name = "caius-sandbox"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "landlock",
  "nix 0.32.0",
@@ -1110,7 +1110,7 @@ dependencies = [
 
 [[package]]
 name = "caius-scheduler"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "croner",
  "jiff",
@@ -1119,7 +1119,7 @@ dependencies = [
 
 [[package]]
 name = "caius-server"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "aes-gcm 0.10.3",
  "caius-composio",
@@ -1138,7 +1138,7 @@ dependencies = [
 
 [[package]]
 name = "caius-skills"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake3",
  "serde",
@@ -1149,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "caius-store"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake3",
  "caius-types",
@@ -1162,7 +1162,7 @@ dependencies = [
 
 [[package]]
 name = "caius-testkit"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "caius-provider",
@@ -1174,7 +1174,7 @@ dependencies = [
 
 [[package]]
 name = "caius-tools"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1203,7 +1203,7 @@ dependencies = [
 
 [[package]]
 name = "caius-types"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "jiff",
  "regex",
@@ -1214,7 +1214,7 @@ dependencies = [
 
 [[package]]
 name = "caius-ui"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "caius-composio",
@@ -1236,7 +1236,7 @@ dependencies = [
 
 [[package]]
 name = "caius-wire"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "caius-types",
  "serde",
@@ -1245,7 +1245,7 @@ dependencies = [
 
 [[package]]
 name = "caiusd"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "axum",

@@ -1,12 +1,14 @@
 name: Report Blood diagnostics
-description: Republish a captured Blood transcript as one check-run annotation, so it survives environments that cannot read the job log.
+description: >-
+  Republish a captured Blood transcript so it survives environments that cannot read the job log:
+  the first few kB as check-run annotations, and the whole transcript on a dedicated check run.
 
 inputs:
   file:
     description: File holding the command's combined output.
     required: true
   label:
-    description: Prefix that names the command in the annotation.
+    description: Prefix that names the command in the annotation and the check run.
     required: true
 
 runs:
@@ -14,20 +16,102 @@ runs:
   steps:
     - name: Publish the transcript
       shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
       run: |
         python3 - "${{ inputs.file }}" "${{ inputs.label }}" <<'PY'
-        import pathlib, sys
+        import json
+        import os
+        import pathlib
+        import sys
+        import urllib.error
+        import urllib.request
 
         path = pathlib.Path(sys.argv[1])
         label = sys.argv[2]
+
+        def chunks(text, size, limit=None):
+            """Split text on line boundaries into pieces no longer than `size` characters."""
+            out, buf = [], ""
+            for line in text.splitlines(keepends=True):
+                while len(line) > size:
+                    if buf:
+                        out.append(buf)
+                        buf = ""
+                    out.append(line[:size])
+                    line = line[size:]
+                if len(buf) + len(line) > size:
+                    out.append(buf)
+                    buf = ""
+                buf += line
+            if buf:
+                out.append(buf)
+            return out[:limit] if limit else out
+
         if not path.exists():
-            print(f"::error::{label} produced no output file at {path}")
+            print(f"::notice::{label} produced no output file at {path}")
             raise SystemExit(0)
         text = path.read_text(errors="replace")
         if not text.strip():
-            print(f"::error::{label} failed with no output")
+            print(f"::notice::{label} exited without writing anything")
             raise SystemExit(0)
-        # Workflow-command escaping: '%' first, then CR and LF.
-        escaped = text.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-        print(f"::error file=blood/package.blood,line=1,title={label}::{escaped[:60000]}")
+
+        # Workflow-command escaping: '%' first, then CR and LF. GitHub keeps only the first ~4 kB of
+        # an annotation and only a handful per step, so the text goes out in small numbered pieces.
+        def escape(s):
+            return s.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+        pieces = chunks(text, 2800, limit=10)
+        for index, piece in enumerate(pieces, 1):
+            title = f"{label} ({index}/{len(pieces)})" if len(pieces) > 1 else label
+            print(f"::error file=blood/package.blood,line=1,title={title}::{escape(piece)}")
+        if len(chunks(text, 2800)) > len(pieces):
+            print(f"::notice::{label} printed {len(pieces)} annotation pieces; the whole transcript is on the `{label} log` check run")
+
+        # The full transcript goes on its own check run, whose output the API returns untruncated.
+        token = os.environ.get("GH_TOKEN", "")
+        repo = os.environ.get("GITHUB_REPOSITORY", "")
+        sha = os.environ.get("GITHUB_SHA", "")
+        if not token or not repo or not sha:
+            print(f"::notice::{label} has no GitHub context; skipped the full-transcript check run")
+            raise SystemExit(0)
+        parts = chunks(text, 60000)
+        for index, part in enumerate(parts, 1):
+            name = f"{label} log" + (f" {index}/{len(parts)}" if len(parts) > 1 else "")
+            body = json.dumps(
+                {
+                    "name": name,
+                    "head_sha": sha,
+                    "status": "completed",
+                    "conclusion": "failure",
+                    "output": {
+                        "title": f"{label} output ({len(text)} bytes)",
+                        "summary": f"Full output of `{label}`. Read it with: "
+                        f"`gh api repos/{repo}/check-runs/<id>`.",
+                        "text": part,
+                    },
+                }
+            ).encode()
+            request = urllib.request.Request(
+                f"https://api.github.com/repos/{repo}/check-runs",
+                data=body,
+                headers={
+                    "Authorization": f"Bearer {token}",
+                    "Accept": "application/vnd.github+json",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                    "Content-Type": "application/json",
+                },
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    created = json.load(response)
+                print(f"::notice::{name} carries the full transcript (check-run {created.get('id')})")
+            except urllib.error.HTTPError as error:
+                detail = error.read().decode(errors="replace")[:400]
+                print(f"::warning::could not publish `{name}` ({error.code}): {detail}")
+                break
+            except Exception as error:  # noqa: BLE001 - reporting must never fail the job
+                print(f"::warning::could not publish `{name}`: {error}")
+                break
         PY

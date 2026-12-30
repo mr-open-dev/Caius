@@ -15,6 +15,9 @@ on:
 
 permissions:
   contents: read
+  # The report action publishes the compiler transcript as its own check run, because the job log
+  # is not reachable from every environment.
+  checks: write
 
 concurrency:
   group: blood-${{ github.ref }}

@@ -79,9 +79,10 @@ jobs:
         run: |
           npm install --no-save playwright@1.66.1
           npx playwright install --with-deps chromium
-          node tests/mock.mjs &
-          npx next start -p 3100 &
-          timeout 60 bash -c 'until curl -sf http://127.0.0.1:3100/api/health; do sleep 1; done'
+          node tests/mock.mjs > "$RUNNER_TEMP/mock.log" 2>&1 &
+          npx next start -p 3100 > "$RUNNER_TEMP/next.log" 2>&1 &
+          # Starting the server can take over a minute on a busy runner; the log says why when it does not start.
+          timeout 180 bash -c 'until curl -sf http://127.0.0.1:3100/api/health; do sleep 2; done' || { tail -n 40 "$RUNNER_TEMP/next.log" | sed 's/^/::error::/'; exit 1; }
           mkdir -p shots
           SHOTS=shots node tests/e2e.mjs > "$RUNNER_TEMP/e2e.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Browser test failed" "$RUNNER_TEMP/e2e.log" 60; exit 1; }
           tail -n 5 "$RUNNER_TEMP/e2e.log"

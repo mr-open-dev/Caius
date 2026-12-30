@@ -10,14 +10,24 @@ mkdir -p "$MODEL_DIR" "$HOME_DIR/config"
 
 # llama.cpp prebuilt server for Linux (CPU).
 mkdir -p "$HOME_DIR/llama"
-URL="$(curl -fsSL https://api.github.com/repos/ggml-org/llama.cpp/releases/latest | python3 -c '
+curl -fsSL https://api.github.com/repos/ggml-org/llama.cpp/releases/latest -o "$HOME_DIR/llama/release.json"
+URL="$(python3 - "$HOME_DIR/llama/release.json" <<'PY'
 import json, sys
-assets = json.load(sys.stdin)["assets"]
-hit = [a["browser_download_url"] for a in assets if a["name"].endswith("bin-ubuntu-x64.zip")]
-print(hit[0])
-')"
-curl -fL --retry 3 -o "$HOME_DIR/llama/llama.zip" "$URL"
-(cd "$HOME_DIR/llama" && unzip -q -o llama.zip)
+release = json.load(open(sys.argv[1]))
+names = [a["name"] for a in release["assets"]]
+hits = [a for a in release["assets"] if "ubuntu-x64" in a["name"] and a["name"].endswith((".zip", ".tar.gz"))]
+if not hits:
+    sys.stderr.write("no Linux build in release " + release.get("tag_name", "?") + ": " + ", ".join(names) + "\n")
+    sys.exit(1)
+print(hits[0]["browser_download_url"])
+PY
+)"
+ARCHIVE="$HOME_DIR/llama/${URL##*/}"
+curl -fL --retry 3 -o "$ARCHIVE" "$URL"
+case "$ARCHIVE" in
+  *.zip) (cd "$HOME_DIR/llama" && unzip -q -o "$ARCHIVE") ;;
+  *.tar.gz) tar -xzf "$ARCHIVE" -C "$HOME_DIR/llama" ;;
+esac
 SERVER="$(find "$HOME_DIR/llama" -name llama-server -type f | head -n 1)"
 chmod +x "$SERVER"
 LIBDIR="$(dirname "$SERVER")"

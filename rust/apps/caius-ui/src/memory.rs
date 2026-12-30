@@ -2,9 +2,9 @@
 //!
 //! `MemoryPage` shows the rows of `ClientMessage::MemoryList` and sends one `Act` per click. It keeps
 //! no copy of its own, so the daemon stays the only owner of the data.
+use crate::App;
 use crate::bridge::ask;
 use crate::icons::Icon;
-use crate::App;
 use caius_protocol::ClientMsg as M;
 use leptos::prelude::*;
 use leptos::task::spawn_local;

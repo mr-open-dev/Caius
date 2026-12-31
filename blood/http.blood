@@ -86,7 +86,7 @@ pub fn connect_url(url: str, public_only: bool) -> (std.os.Fd, str, str)
     } else {
         let found: Vec<str> = caius.resolved(bare)?
         if found.len() == 0u64 { fail caius.Fault.Remote { msg: "$host has no address" } }
-        found[0]
+        found[0].clone()
     }
     if public_only && caius.browse.address_is_private(text) {
         fail caius.Fault.Usage { msg: "refused by the rules: $host is a private address ($text)" }

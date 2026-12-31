@@ -98,7 +98,9 @@ passed = sum(1 for _, ok, _ in results if ok)
 print(f"\n{passed} of {len(results)} checks passed", flush=True)
 # One annotation with every check: GitHub shows only the first few notices of a step.
 def short(text):
-    return " ".join(str(text).split())[:220]
+    # Drop the "!" warning lines, then keep the end, where the answer and the reason are.
+    kept = [ln for ln in str(text).splitlines() if not ln.lstrip().startswith("!")]
+    return " ".join(" ".join(kept).split())[-260:]
 
 
 lines = [f"{'PASS' if ok else 'FAIL'} {name}" + ("" if ok else f" -- {short(detail)}") for name, ok, detail in results]

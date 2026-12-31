@@ -242,6 +242,10 @@ pub fn v6_private(groups: Vec<u64>) -> bool {
     if zero { return true }
     if g0 & 65024u64 == 64512u64 { return true }
     if g0 & 65472u64 == 65152u64 { return true }
+    // `fec0::/10` was site-local. It was deprecated in 2004 and never became routable, so it cannot be
+    // a public page; `IpAddr::is_private` dropped it, and being one address range stricter here costs
+    // nothing and closes the case for anyone still on an old network.
+    if g0 & 65472u64 == 65216u64 { return true }
     if g0 & 65280u64 == 65280u64 { return true }
     let embedded: bool = caius.browse.v4_private(groups[6] / 256u64, groups[6] % 256u64, groups[7] / 256u64)
     let empty_head: bool = groups[0] == 0u64 && groups[1] == 0u64 && groups[2] == 0u64 &&
@@ -345,7 +349,7 @@ pub fn private_host(url: str) -> bool {
 /// name. Anything that is not an address says `false`, since [[caius.browse.host_is_private]] covers
 /// names, and an address too broken to read is not going to connect either.
 pub fn address_is_private(text: str) -> bool {
-    let h: str = text.clone().lower().replace("]", "").replace("[", "")
+    let h: str = text.lower().replace("]", "").replace("[", "")
     if h.contains(":") { return caius.browse.v6_private(caius.browse.v6_groups(h)) }
     let four: (bool, u64, u64, u64, u64) = caius.browse.aton(h)
     if four.0 { return caius.browse.v4_private(four.1, four.2, four.3) }

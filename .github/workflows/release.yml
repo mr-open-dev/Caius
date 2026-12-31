@@ -215,6 +215,30 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: out-linux-riscv64, path: out }
 
+  android-cli:
+    name: Android command line (arm64, for Termux)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    env:
+      NAME: android-cli-aarch64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, key: release }
+      - name: Build
+        working-directory: rust
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked --version 4.1.2
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo ndk -t arm64-v8a -P 26 build --locked --release -p caius-cli -p caiusd
+          mkdir -p "$GITHUB_WORKSPACE/out" "$GITHUB_WORKSPACE/stage" "$GITHUB_WORKSPACE/$NAME"
+          cp target/aarch64-linux-android/release/{caius,caiusd} "$GITHUB_WORKSPACE/stage/"
+          cp "$GITHUB_WORKSPACE"/stage/* README.md "$GITHUB_WORKSPACE/$NAME/"
+          cd "$GITHUB_WORKSPACE" && tar czf "out/$NAME.tar.gz" "$NAME"
+      - uses: actions/upload-artifact@v4
+        with: { name: out-android-cli, path: out }
+
   windows:
     name: Windows ${{ matrix.arch }}
     needs: prepare
@@ -311,7 +335,7 @@ jobs:
 
   publish:
     name: Sign, check and publish
-    needs: [prepare, linux, linux-riscv64, macos, windows, android]
+    needs: [prepare, linux, linux-riscv64, macos, windows, android, android-cli]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

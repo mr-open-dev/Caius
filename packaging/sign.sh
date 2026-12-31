@@ -9,7 +9,7 @@ gpg --armor --export "$KEY" > release-signing-key.asc
 for f in linux-*.{AppImage,AppImage.zsync,deb,flatpak,rpm,tar.gz}; do
   sign --armor --output "$f.asc" --detach-sign "$f"
 done
-for f in macos-*.{tar.gz,zip}; do
+for f in macos-*.{tar.gz,zip} android-cli-*.tar.gz; do
   sign --armor --output "$f.asc" --detach-sign "$f"
 done
 for f in linux-*.pkg.tar.zst; do sign --output "$f.sig" --detach-sign "$f"; done

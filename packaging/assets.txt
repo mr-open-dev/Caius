@@ -58,3 +58,5 @@ aarch64-signed.apk
 armv7-signed.apk
 universal-signed.apk
 x86_64-signed.apk
+android-cli-aarch64.tar.gz
+android-cli-aarch64.tar.gz.asc

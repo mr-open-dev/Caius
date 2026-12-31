@@ -694,7 +694,7 @@ pub fn main() -> u8 {
 
 /// One GET, with the reply clipped to the policy's size limit. When it says `false` the second value
 /// is the reason, and nothing was fetched.
-pub fn fetch(url: str, max: u64) -> (bool, str) needs { std.sys.Net, std.sys.Fs } {
+pub fn fetch(url: str, max: u64) -> (bool, str) needs { std.sys.Net, std.sys.Fs, std.sys.Dns } {
     let done: (bool, str) = try {
         let reply: caius.HttpReply = caius.http_get(url)?
         if reply.status >= 400u64 {

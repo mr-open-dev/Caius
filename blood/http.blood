@@ -58,15 +58,13 @@ pub fn parse_http_reply(raw: str) -> caius.HttpReply {
 
 /// Asks the machine's resolver for `name`, and says nothing about why it failed beyond the name: the
 /// codes are `EAI_*`, which differ per OS, and the only useful response is that the page did not load.
-/// The layer is provided here rather than demanded up the call chain, because wanting an address for a
-/// name is what a client does, not a choice its callers should have to carry.
-priv fn resolved(name: str) -> Vec<str> fails { caius.Fault } {
-    provide { std.sys.Dns.Live } {
-        try {
-            std.sys.Dns.resolve(name)?
-        } catch {
-            e => fail caius.Fault.Remote { msg: "cannot resolve $name" },
-        }
+/// The service is named in `needs` rather than a layer wired in here, which is how Blood wants a
+/// capability asked for: every entry point bundles `std.sys.Host`, and `std.sys.Dns` is part of it.
+priv fn resolved(name: str) -> Vec<str> needs { std.sys.Dns } fails { caius.Fault } {
+    try {
+        std.sys.Dns.resolve(name)?
+    } catch {
+        e => fail caius.Fault.Remote { msg: "cannot resolve $name" },
     }
 }
 
@@ -80,7 +78,7 @@ priv fn resolved(name: str) -> Vec<str> fails { caius.Fault } {
 /// asking who wrote the request. The endpoint a person configured themselves is not subject to it, which
 /// is the whole reason `http://127.0.0.1:11434` works as a provider at all.
 pub fn connect_url(url: str, public_only: bool) -> (std.os.Fd, str, str)
-    needs { std.sys.Net } fails { caius.Fault } {
+    needs { std.sys.Net, std.sys.Dns } fails { caius.Fault } {
     let (host, port, path): (str, u64, str) = caius.parse_url(url)?
     let bare: str = host.clone().replace("[", "").replace("]", "")
     let text: str = if bare.contains(":") || caius.browse.aton(bare).0 {
@@ -146,7 +144,7 @@ pub fn exchange(move fd: std.os.Fd, request: str) -> str needs { std.sys.Net } f
 
 /// Performs one HTTP/1.1 POST with a JSON body and returns the decoded reply body.
 pub fn http_post(url: str, body: str, extra_headers: str) -> str
-    needs { std.sys.Net, std.sys.Fs } fails { caius.Fault } {
+    needs { std.sys.Net, std.sys.Fs, std.sys.Dns } fails { caius.Fault } {
     // The model endpoint is the person's own choice, private address or not.
     let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url, false)?
     let req: str = "POST $path HTTP/1.1\r\nHost: $host\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n$extra_headers\r\n$body"
@@ -156,7 +154,7 @@ pub fn http_post(url: str, body: str, extra_headers: str) -> str
 
 /// Performs one HTTP/1.1 GET and returns status plus body.
 pub fn http_get(url: str) -> caius.HttpReply
-    needs { std.sys.Net, std.sys.Fs } fails { caius.Fault } {
+    needs { std.sys.Net, std.sys.Fs, std.sys.Dns } fails { caius.Fault } {
     // Only the page loader goes through the rules, and it goes through them at the address.
     let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url, true)?
     let req: str = "GET $path HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"

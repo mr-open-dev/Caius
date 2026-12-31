@@ -58,7 +58,7 @@ pub fn session_with_model(item: str, provider: str, model: str) -> str fails { c
 }
 
 pub fn run_start(a: caius.Args) -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } fails { caius.Fault } {
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Dns } fails { caius.Fault } {
     let s: caius.State = caius.load_state()?
     let resume: str = caius.flag(a, "--resume")
     let cont: bool = caius.has(a, "--continue") || caius.has(a, "--cont")
@@ -148,7 +148,7 @@ pub fn run_start(a: caius.Args) -> u8
 }
 
 pub fn start_entry(a: caius.Args) -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } {
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Dns } {
     try {
         caius.run_start(a)?
     } catch {

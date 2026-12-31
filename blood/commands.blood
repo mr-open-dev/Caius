@@ -48,7 +48,7 @@ pub fn toggle_enabled(mut items: Vec<str>, name: str, enabled: bool, key: str) f
 }
 
 pub fn provider_cmd(a: caius.Args, mut s: caius.State) -> str
-    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } fails { caius.Fault } {
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Dns } fails { caius.Fault } {
     let sub: str = caius.pos(a, 0)
     if sub == "list" { return caius.display_value(s.providers) }
     if sub == "add" {
@@ -371,7 +371,7 @@ pub fn remote_cmd(a: caius.Args) -> str needs { std.sys.Stdio } {
 }
 
 pub fn routine_cmd(a: caius.Args, mut s: caius.State) -> str
-    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } fails { caius.Fault } {
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Dns } fails { caius.Fault } {
     let sub: str = caius.pos(a, 0)
     if sub == "list" { return caius.display_value(s.routines) }
     if sub == "add" {
@@ -555,7 +555,7 @@ pub fn export_cmd(a: caius.Args, s: caius.State) -> str
 }
 
 pub fn execute(a: caius.Args) -> u8
-    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net } {
+    needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.sys.Net, std.sys.Dns } {
     try {
         let s: caius.State = caius.load_state()?
         let cmd: str = a.cmd

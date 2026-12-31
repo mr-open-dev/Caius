@@ -292,7 +292,13 @@ jobs:
             export CAIUS_KEYSTORE_PASSWORD=testing-only CAIUS_KEY_ALIAS=test CAIUS_KEY_PASSWORD=testing-only
             keytool -genkeypair -keystore "$CAIUS_KEYSTORE" -storepass "$CAIUS_KEYSTORE_PASSWORD" -alias test -keyalg RSA -keysize 3072 -validity 30 -dname "CN=Caius test"
           fi
-          (cd android && gradle assembleRelease --console=plain)
+          # Maven Central sometimes answers "429 Too Many Requests"; wait and try again.
+          for attempt in 1 2 3 4; do
+            if (cd android && gradle assembleRelease --console=plain); then break; fi
+            [ "$attempt" -lt 4 ] || exit 1
+            echo "::warning::Gradle failed (attempt $attempt), most likely a Maven Central rate limit. Trying again in 90 s."
+            sleep 90
+          done
           mkdir out && cd android/app/build/outputs/apk/release
           cp app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/out/aarch64-signed.apk"
           cp app-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/out/armv7-signed.apk"

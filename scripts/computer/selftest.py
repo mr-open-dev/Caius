@@ -97,7 +97,11 @@ check("export", code == 0, out)
 passed = sum(1 for _, ok, _ in results if ok)
 print(f"\n{passed} of {len(results)} checks passed", flush=True)
 # One annotation with every check: GitHub shows only the first few notices of a step.
-lines = [f"{'PASS' if ok else 'FAIL'} {name}" for name, ok, _ in results]
+def short(text):
+    return " ".join(str(text).split())[:220]
+
+
+lines = [f"{'PASS' if ok else 'FAIL'} {name}" + ("" if ok else f" -- {short(detail)}") for name, ok, detail in results]
 body = f"{passed} of {len(results)} checks passed%0A" + "%0A".join(lines)
 print(f"::notice title=Caius computer checks::{body}", flush=True)
 summary = os.environ.get("GITHUB_STEP_SUMMARY")

@@ -146,6 +146,41 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "out-linux-${{ matrix.arch }}", path: out }
 
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, target: x86_64-apple-darwin, runner: macos-15-intel }
+          - { arch: aarch64, target: aarch64-apple-darwin, runner: macos-15 }
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      NAME: macos-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: interface, path: rust/apps/caius-ui/dist }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, key: release }
+      - name: Build the command line, the daemon and the app
+        run: |
+          (cd rust && cargo build --locked --release --target "$TARGET" -p caius-cli -p caiusd)
+          (cd rust/apps/caius-app && npx --yes @tauri-apps/cli@2 build --target "$TARGET" --bundles app)
+          mkdir -p out stage "$NAME"
+          cp "rust/target/$TARGET/release/"{caius,caiusd} stage/
+          cp stage/* rust/README.md "$NAME"/
+          tar czf "out/$NAME.tar.gz" "$NAME"
+          app=$(ls -d "rust/target/$TARGET/release/bundle/macos/"*.app)
+          ditto -c -k --keepParent "$app" "out/$NAME-app.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: "out-macos-${{ matrix.arch }}", path: out }
+
   linux-riscv64:
     name: Linux riscv64 (terminal version)
     needs: prepare
@@ -268,7 +303,7 @@ jobs:
 
   publish:
     name: Sign, check and publish
-    needs: [prepare, linux, linux-riscv64, windows, android]
+    needs: [prepare, linux, linux-riscv64, macos, windows, android]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

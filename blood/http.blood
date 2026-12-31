@@ -1,4 +1,4 @@
-/// Minimal HTTP/1.1 client over `std.sys.Net` (cleartext IPv4 endpoints).
+/// Minimal HTTP/1.1 client over `std.sys.Net`: cleartext, one request, no redirects, no TLS.
 namespace caius
 
 pub struct HttpReply {
@@ -16,7 +16,15 @@ pub fn parse_url(url: str) -> (str, u64, str) fails { caius.Fault } {
     let slash: u64 = caius.find_or(rest, "/", rest.len())
     let authority: str = "${rest[0..slash]}"
     let path: str = if slash < rest.len() { "${rest[slash..rest.len()]}" } else { "/" }
-    let colon: u64 = caius.find_or(authority, ":", authority.len())
+    // A bracketed IPv6 address holds colons of its own, so the port is what follows the closing
+    // bracket rather than what follows the first colon.
+    let open: u64 = caius.find_or(authority, ":", authority.len())
+    let colon: u64 = if authority.starts_with("[") {
+        let close: u64 = caius.find_or(authority, "]", authority.len())
+        if close < authority.len() { close + 1u64 } else { authority.len() }
+    } else {
+        open
+    }
     let host: str = if colon < authority.len() { "${authority[0..colon]}" } else { authority }
     let port: u64 = 80u64
     if colon < authority.len() {
@@ -48,20 +56,52 @@ pub fn parse_http_reply(raw: str) -> caius.HttpReply {
     caius.HttpReply { status, body }
 }
 
-/// Connects to the IPv4 endpoint in `url`, failing with a `Fault` on any error.
-pub fn connect_url(url: str) -> (std.os.Fd, str, str)
+/// Asks the machine's resolver for `name`, and says nothing about why it failed beyond the name: the
+/// codes are `EAI_*`, which differ per OS, and the only useful response is that the page did not load.
+/// The layer is provided here rather than demanded up the call chain, because wanting an address for a
+/// name is what a client does, not a choice its callers should have to carry.
+priv fn resolved(name: str) -> Vec<str> fails { caius.Fault } {
+    provide { std.sys.Dns.Live } {
+        try {
+            std.sys.Dns.resolve(name)?
+        } catch {
+            e => fail caius.Fault.Remote { msg: "cannot resolve $name" },
+        }
+    }
+}
+
+/// Connects to the endpoint in `url`, failing with a `Fault` on any error.
+///
+/// A literal is dialed as written — IPv4 in any of the spellings `caius.browse.aton` reads, and IPv6
+/// with or without brackets. Anything else goes to the resolver, so a name works and not only a number.
+///
+/// `public_only` is the browser's rule, asked of the address rather than of the name: a page can be
+/// called public and still point at loopback, where a model server left listening answers without
+/// asking who wrote the request. The endpoint a person configured themselves is not subject to it, which
+/// is the whole reason `http://127.0.0.1:11434` works as a provider at all.
+pub fn connect_url(url: str, public_only: bool) -> (std.os.Fd, str, str)
     needs { std.sys.Net } fails { caius.Fault } {
     let (host, port, path): (str, u64, str) = caius.parse_url(url)?
-    let ip: std.sys.Ipv4Addr = try {
-        std.sys.Ipv4Addr.parse(host)?
-    } catch {
-        std.Malformed { .. } => fail caius.Fault.Remote { msg: "cannot resolve $host; the Blood port uses IPv4 literals" },
+    let bare: str = host.clone().replace("[", "").replace("]", "")
+    let text: str = if bare.contains(":") || caius.browse.aton(bare).0 {
+        bare.clone()
+    } else {
+        let found: Vec<str> = caius.resolved(bare)?
+        if found.len() == 0u64 { fail caius.Fault.Remote { msg: "$host has no address" } }
+        found[0]
     }
-    let addr: std.sys.SocketAddr = std.sys.SocketAddr.v4(ip, port.to_u16())
+    if public_only && caius.browse.address_is_private(text) {
+        fail caius.Fault.Usage { msg: "refused by the rules: $host is a private address ($text)" }
+    }
+    let addr: std.sys.SocketAddr = try {
+        std.sys.SocketAddr.parse_ip(text, port.to_u16())?
+    } catch {
+        std.Malformed { .. } => fail caius.Fault.Usage { msg: "bad address $text for $host" },
+    }
     let fd: std.os.Fd = try {
         std.sys.Net.connect(addr, .None)?
     } catch {
-        std.sys.IoError { .. } => fail caius.Fault.Remote { msg: "cannot connect to $host:$port" },
+        std.sys.IoError { .. } => fail caius.Fault.Remote { msg: "cannot connect to $text:$port" },
     }
     (fd, host, path)
 }
@@ -107,7 +147,8 @@ pub fn exchange(move fd: std.os.Fd, request: str) -> str needs { std.sys.Net } f
 /// Performs one HTTP/1.1 POST with a JSON body and returns the decoded reply body.
 pub fn http_post(url: str, body: str, extra_headers: str) -> str
     needs { std.sys.Net, std.sys.Fs } fails { caius.Fault } {
-    let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url)?
+    // The model endpoint is the person's own choice, private address or not.
+    let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url, false)?
     let req: str = "POST $path HTTP/1.1\r\nHost: $host\r\nContent-Type: application/json\r\nContent-Length: ${body.len()}\r\nConnection: close\r\n$extra_headers\r\n$body"
     let reply: str = caius.parse_reply_body(caius.exchange(move fd, req)?)?
     reply
@@ -116,7 +157,8 @@ pub fn http_post(url: str, body: str, extra_headers: str) -> str
 /// Performs one HTTP/1.1 GET and returns status plus body.
 pub fn http_get(url: str) -> caius.HttpReply
     needs { std.sys.Net, std.sys.Fs } fails { caius.Fault } {
-    let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url)?
+    // Only the page loader goes through the rules, and it goes through them at the address.
+    let (fd, host, path): (std.os.Fd, str, str) = caius.connect_url(url, true)?
     let req: str = "GET $path HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n"
     caius.parse_http_reply(caius.exchange(move fd, req)?)
 }

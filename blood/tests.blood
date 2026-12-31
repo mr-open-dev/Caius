@@ -338,12 +338,53 @@ test "private addresses are seen through every spelling" {
         "http://[2002:7f00:1::]", "http://172.16.0.1", "http://100.64.0.1:8080",
     ]
     assert caius.private_misses(inside, true) == "[]"
-    // A name that *resolves* somewhere private slips through: the Rust crate resolves before it
-    // connects, and `std.sys.Net` in Blood 0.0.27 does not resolve names at all.
+    // A name is not an address, so the name predicates cannot tell where it points. That is what
+    // [[caius.browse.address_is_private]] is for: `connect_url` asks the resolver and then re-asks this
+    // about the answer, which is where `http://attacker.example` pointing at loopback is caught.
     let outside: Vec<str> = ["https://example.com", "http://8.8.8.8", "http://[2606:4700::1111]",
         "https://localhost.example.com", "http://172.32.0.1", "http://100.128.0.1",
         "http://172.32.0.1.attacker.example", ""]
     assert caius.private_misses(outside, false) == "[]"
+}
+
+/// The addresses whose `address_is_private` answer is not `want`, as a JSON list, so one assert names
+/// every offender.
+priv fn address_misses(list: Vec<str>, want: bool) -> str {
+    let bad: Vec<str> = []
+    for i in 0..list.len() {
+        if caius.browse.address_is_private(list[i]) != want { bad.push(list[i].clone()) }
+    }
+    caius.jlist(bad)
+}
+
+test "an address is private in every spelling, and a name is not an address" {
+    let inside: Vec<str> = [
+        "127.0.0.1", "127.1", "2130706433", "0x7f.1", "10.0.0.7", "172.16.0.1", "192.168.4.1",
+        "169.254.169.254", "100.64.0.1", "0.0.0.0", "224.0.0.1", "255.255.255.255",
+        "::1", "::", "fe80::1", "fd12::1", "fec0::1", "ff02::1", "[::1]", "64:ff9b::7f00:1",
+        "::ffff:127.0.0.1", "::ffff:169.254.169.254", "::ffff:0.0.0.0",
+    ]
+    assert caius.address_misses(inside, true) == "[]"
+    // `999.1.1.1` and `example.com` are not addresses at all, so this says nothing about them; the
+    // connect path fails on the first and applies the name rules to the second.
+    let outside: Vec<str> = ["8.8.8.8", "1.1.1.1", "172.32.0.1", "100.128.0.1", "2606:4700::1111",
+        "::ffff:8.8.8.8", "64:ff9b::8.8.8.8", "example.com", "localhost", "", "999.1.1.1"]
+    assert caius.address_misses(outside, false) == "[]"
+}
+
+test "parse_url keeps a bracketed address together" {
+    let (host, port, path): (str, u64, str) = caius.url_of("http://[::1]:8080/x")
+    assert host == "[::1]"
+    assert port == 8080u64
+    assert path == "/x"
+    let (h2, p2, path2): (str, u64, str) = caius.url_of("http://[fd00::1]")
+    assert h2 == "[fd00::1]"
+    assert p2 == 80u64
+    assert path2 == "/"
+    // An IPv4 address and a name are unaffected by the bracket rule.
+    let (h3, p3, _path3): (str, u64, str) = caius.url_of("http://nas.local:8080/v1")
+    assert h3 == "nas.local"
+    assert p3 == 8080u64
 }
 
 test "a public page cannot reach into the network" {

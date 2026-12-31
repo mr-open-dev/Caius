@@ -12,7 +12,8 @@
 ///     named, which is only safe with a canonical path, and Blood 0.0.27 exposes none.
 ///   * `read_text` is a single pass over the source, not a layout walk: it keeps text, drops markup,
 ///     scripts and styles, and breaks lines at block elements. It cannot know what CSS hides.
-///   * Only `http://` to an IPv4 literal can be fetched, because that is what `http.blood` can do.
+///   * Only `http://` can be fetched, and only to an address the rules allow: a name is resolved and
+///     the address it answers with is put through the same rule as the name. HTTPS has no client here.
 namespace caius.browse
 
 /// Go, ask-a-person-first, or refuse. Mirrors `policy.rs`'s `Verdict`.
@@ -336,6 +337,19 @@ pub fn host_is_private(host: str) -> bool {
 
 pub fn private_host(url: str) -> bool {
     caius.browse.host_is_private(caius.browse.url_host(url))
+}
+
+/// Whether a written-out address is this machine or somewhere near it. This is the one to ask about
+/// what a resolver answered, because a name that looks public can answer with `127.0.0.1`, and the
+/// local model server listens there: the rules have to be applied to the address as well as to the
+/// name. Anything that is not an address says `false`, since [[caius.browse.host_is_private]] covers
+/// names, and an address too broken to read is not going to connect either.
+pub fn address_is_private(text: str) -> bool {
+    let h: str = text.clone().lower().replace("]", "").replace("[", "")
+    if h.contains(":") { return caius.browse.v6_private(caius.browse.v6_groups(h)) }
+    let four: (bool, u64, u64, u64, u64) = caius.browse.aton(h)
+    if four.0 { return caius.browse.v4_private(four.1, four.2, four.3) }
+    false
 }
 
 /// host, or host:port when the address names a port. `place()` in the Rust crate.

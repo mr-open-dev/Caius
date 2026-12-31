@@ -2,28 +2,16 @@
 all-features = false
 
 [advisories]
-# field-offset 0.3.7 is yanked, but the GTK 0.19 stack used by the desktop app pins it. Warn, do not fail.
+# field-offset 0.3.7 was yanked and the GTK 0.19 stack pinned it; 0.3.8 is released and locked now,
+# so a future yank is worth a loud failure rather than a silent pass.
 yanked = "warn"
 # Direct dependencies must be maintained. Indirect ones are listed in docs/HANDOFF.md.
 unmaintained = "workspace"
 ignore = [
-  # zbus 5.19.0 (through the Linux keyring store). The flaw is a D-Bus message that cuts a program off from the bus,
-  # which can stop the Linux keyring for a while, but it does not expose secrets. Upgrade to zbus 5.19.1 or newer
-  # (cargo update -p zbus) and remove this line.
-  { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.0 via keyring; upgrade to 5.19.1 pending cargo update" },
-  # The same route one patch further: a crafted message can cut a program off from D-Bus or use up its memory.
-  # zbus is reached only through the Linux keyring store, and the sender has to own the bus. `cargo update -p zbus`
-  # clears 0724 and this together, because 5.19.2 fixes both.
-  { id = "RUSTSEC-2026-0740", reason = "zbus 5.19.0 via keyring; cargo update -p zbus to ^5.19.2" },
-  # One layer under zbus, same story: an untrusted message can use up memory or panic. Reached only over D-Bus.
-  { id = "RUSTSEC-2026-0741", reason = "zvariant 5.15.1 via zbus; cargo update -p zvariant to >=5.15.2" },
-  # html2text copies a page's own terminal escapes into the text it returns, and the CLI prints tool results.
-  # crates/caius-tools/src/web.rs strips escapes and control characters at the source (`printable`), with a test,
-  # so the text that reaches a terminal is plain. Upgrade to 0.17.5 and remove this line.
-  { id = "RUSTSEC-2026-0736", reason = "escapes are filtered in caius-tools/src/web.rs; upgrade to >=0.17.5" },
   # eventsource-stream panics when a stream starts with a UTF-8 byte order mark, and no release with the fix
-  # exists yet. rust/crates/caius-provider/src/lib.rs drops a mark before the parser sees any byte
-  # (`without_bom`, tested), which is the trigger; a mark inside the stream stays as data.
+  # exists yet (0.2.3 is the newest on the index; upstream has the patch in a pull request). The trigger is
+  # removed on our side: crates/caius-provider/src/lib.rs drops a mark before the parser sees any byte
+  # (`without_bom`, tested), and a mark further along the stream stays data. Remove this when a release lands.
   { id = "RUSTSEC-2026-0733", reason = "no release with the fix; the mark is stripped before the parser" },
 ]
 

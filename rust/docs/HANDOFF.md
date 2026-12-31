@@ -68,7 +68,7 @@ See `DECISIONS.md`.
 - MCP servers run with your full rights, outside the sandbox.
 - After an address change, a device paired with `relay = "disabled"` must pair again.
 - Indirect dependencies flagged as unmaintained, with no known vulnerability: `chrono`, `paste`, `unsafe-libyaml`, `zvariant`, `zvariant_derive`, `zbus_names`.
-- **Four advisories are ignored in `rust/deny.toml`, not upgraded away.** `zbus` 5.19.0 and `zvariant` 5.15.1 (reached only through the Linux keyring store) need `cargo update -p zbus -p zvariant`, and `html2text` 0.17.4 needs `cargo update -p html2text` to 0.17.5. Two of the four are defended in our own code with tests: `crates/caius-provider/src/lib.rs` drops a leading byte order mark before `eventsource-stream` can panic on one (no fixed release exists yet), and `crates/caius-tools/src/web.rs` strips terminal escapes from fetched pages. Run the updates above and delete the ignore lines.
+- **One advisory is ignored in `rust/deny.toml`: `eventsource-stream`, which panics when a stream starts with a UTF-8 byte order mark, has no release with the fix.** `crates/caius-provider/src/lib.rs` strips the mark before the parser sees it (`without_bom`, tested). The rest are gone: `zbus` 5.19.2, `zbus_macros` 5.19.2, `zvariant` 5.15.2, `zvariant_utils` 4.2.1, `html2text` 0.17.5 and `field-offset` 0.3.8 are locked, and `cargo-tools`' page reader filters terminal escapes on its own.
 - A tool waiting for approval is shown as "Running".
 
 ## 6. Not built

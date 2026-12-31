@@ -9,8 +9,10 @@ pub struct WebSearch;
 const MAX_BODY: usize = 3 * 1024 * 1024;
 
 /// Characters a terminal acts on rather than prints, which is how a fetched page can reach a shell
-/// (RUSTSEC-2026-0736): `html2text` copies a document's own escape sequences out unchanged, and so does
-/// the plain-text path below. Tab and newline stay, because they are what the page is laid out with.
+/// (RUSTSEC-2026-0736). 0.17.5 url-escapes an anchor's href in the footnote list, but a page can still
+/// put escape sequences in ordinary text, and the plain-text path below copies the body verbatim, so the
+/// filter stays where the result leaves. Tab and newline stay, because they are what the page is laid
+/// out with.
 fn hidden(c: char) -> bool {
     let n = c as u32;
     n < 0x20 || (0x7f..=0x9f).contains(&n) || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
@@ -285,8 +287,8 @@ mod tests {
         assert_eq!(printable("\u{7}bell\u{0}"), "bell");
         let kept = printable("laid\tout\nplain");
         assert_eq!(kept, "laid\tout\nplain");
-        // The advisory's own route: `from_read` puts an anchor's href bytes in the footnote list,
-        // unescaped in 0.17.4. Whatever the page claimed, the text that leaves here has no escape.
+        // The advisory's own route: `from_read` puts an anchor's href in the footnote list. Whatever the
+        // page claimed, the text that leaves here has no escape in it.
         let html = "<p>see </p><a href=\"\u{1b}[2Tclick\">here</a>";
         let text = html2text::from_read(html.as_bytes(), 60).unwrap();
         let clean = printable(&text);

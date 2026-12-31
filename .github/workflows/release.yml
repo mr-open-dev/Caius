@@ -171,7 +171,8 @@ jobs:
         with: { workspaces: rust, key: release }
       - name: Build the command line, the daemon and the app
         run: |
-          (cd rust && cargo build --locked --release --target "$TARGET" -p caius-cli -p caiusd)
+          # rust/rust-toolchain.toml pins its own toolchain, so the target must be added to that one too.
+          (cd rust && rustup target add "$TARGET" && cargo build --locked --release --target "$TARGET" -p caius-cli -p caiusd)
           (cd rust/apps/caius-app && npx --yes @tauri-apps/cli@2 build --target "$TARGET" --bundles app)
           mkdir -p out stage "$NAME"
           cp "rust/target/$TARGET/release/"{caius,caiusd} stage/

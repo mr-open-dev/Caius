@@ -347,7 +347,9 @@ pub fn private_host(url: str) -> bool {
 /// what a resolver answered, because a name that looks public can answer with `127.0.0.1`, and the
 /// local model server listens there: the rules have to be applied to the address as well as to the
 /// name. Anything that is not an address says `false`, since [[caius.browse.host_is_private]] covers
-/// names, and an address too broken to read is not going to connect either.
+/// names, and an address too broken to read is not going to connect either. Only a name that looked
+/// public is asked about this way: a private address written out by the person is a choice, not a
+/// rebinding, and the policy already weighed it as a name.
 pub fn address_is_private(text: str) -> bool {
     let h: str = text.lower().replace("]", "").replace("[", "")
     if h.contains(":") { return caius.browse.v6_private(caius.browse.v6_groups(h)) }

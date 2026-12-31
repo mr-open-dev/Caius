@@ -73,11 +73,14 @@ priv fn resolved(name: str) -> Vec<str> needs { std.sys.Dns } fails { caius.Faul
 /// A literal is dialed as written — IPv4 in any of the spellings `caius.browse.aton` reads, and IPv6
 /// with or without brackets. Anything else goes to the resolver, so a name works and not only a number.
 ///
-/// `public_only` is the browser's rule, asked of the address rather than of the name: a page can be
-/// called public and still point at loopback, where a model server left listening answers without
-/// asking who wrote the request. The endpoint a person configured themselves is not subject to it, which
-/// is the whole reason `http://127.0.0.1:11434` works as a provider at all.
-pub fn connect_url(url: str, public_only: bool) -> (std.os.Fd, str, str)
+/// `guard_address` is the browser's rebinding rule, asked of the address rather than of the name: a
+/// name can be made to point at loopback, where a model server left listening answers without asking
+/// who wrote the request, so a name that looked public must not answer with a private machine. A name
+/// that is *itself* private — `http://127.0.0.1:8799/page.html`, a printer on `nas.local` — is not
+/// rebinding and has already been through the policy as a name, which is what lets a person read a page
+/// off their own machine. A model endpoint the person configured is not subject to it either, and
+/// `http_post` says so: that is the whole reason `http://127.0.0.1:11434` works as a provider.
+pub fn connect_url(url: str, guard_address: bool) -> (std.os.Fd, str, str)
     needs { std.sys.Net, std.sys.Dns } fails { caius.Fault } {
     let (host, port, path): (str, u64, str) = caius.parse_url(url)?
     let bare: str = host.clone().replace("[", "").replace("]", "")
@@ -88,8 +91,8 @@ pub fn connect_url(url: str, public_only: bool) -> (std.os.Fd, str, str)
         if found.len() == 0u64 { fail caius.Fault.Remote { msg: "$host has no address" } }
         found[0].clone()
     }
-    if public_only && caius.browse.address_is_private(text) {
-        fail caius.Fault.Usage { msg: "refused by the rules: $host is a private address ($text)" }
+    if guard_address && !caius.browse.private_host(url) && caius.browse.address_is_private(text) {
+        fail caius.Fault.Usage { msg: "refused by the rules: $host is a public name for $text" }
     }
     let addr: std.sys.SocketAddr = try {
         std.sys.SocketAddr.parse_ip(text, port.to_u16())?

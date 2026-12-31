@@ -32,9 +32,10 @@ Nothing here shares code with `rust/`. It is a re-implementation against the sam
 
 Deliberate simplifications, all forced by the toolchain's current first-party stack:
 
-- **Models over cleartext HTTP only.** `std.sys.Net` talks to IPv4 literals; there is no TLS in this
-  port, so provider URLs must be `http://` (a local Ollama, OmniRoute, or the benchmark's mock
-  server). Hostnames are refused with a sentence instead of being resolved.
+- **Models over cleartext HTTP only.** There is no TLS in this port, so provider URLs must be
+  `http://` (a local Ollama, OmniRoute, or the benchmark's mock server). A hostname is fine —
+  `connect_url` asks `std.sys.Dns` and dials what it answers, IPv4 or IPv6 — and `https://` is refused
+  with a sentence, because nothing here can complete a TLS handshake.
 - **State is one JSON file** (`$CAIUS_HOME/data/caius-state.json`) instead of SQLite, and providers
   are authenticated with `--key-env` environment variables instead of the OS keychain.
 - **`-p` only.** The interactive full-screen view needs a terminal UI package; without one the
@@ -46,8 +47,9 @@ Deliberate simplifications, all forced by the toolchain's current first-party st
   scripts with Boa. Blood 0.0.27 has none of that, so `browse.blood` ports the layer that decides what
   may be loaded at all — every address test in `policy.rs`, the tracker list, the address bar, and the
   rule that page text reaches the model as data — plus a single-pass text reader. `file:` inside allowed
-  folders is refused here, because deciding it needs a canonical path, and a name that *resolves* to a
-  private address slips through, because `std.sys.Net` in this toolchain does not resolve names.
+  folders is refused here, because deciding it needs a canonical path. What a name points at is checked
+  as well as what a name says: the page loader resolves, and refuses an answer that is private when the
+  name looked public — the rebinding case this port used to let through.
 - **The desktop shell has no window.** `rust/apps/caius-app` is a Tauri binary: the webview needs Node,
   a bundler and a display. Blood 0.0.27 does ship a UI kit (`pkg/ui`, and `pkg/tui` for terminals), but
   adding a third-party-scale dependency to this port is a separate step, so the shell here keeps the
@@ -98,7 +100,7 @@ CAIUS_HOME=/tmp/caius ./caius-blood -p "Say hello." --chat
 | `doctor.blood` | Setup checks |
 | `daemon.blood` | `serve` and `stop` over a loopback TCP control socket |
 | `provider.blood` | Providers, request bodies, SSE/JSON reply decoding |
-| `http.blood` | HTTP/1.1 over `std.sys.Net`, URL splitting, reply parsing |
+| `http.blood` | HTTP/1.1 over `std.sys.Net`: URL splitting, resolution through `std.sys.Dns`, reply parsing |
 | `state.blood` | `CAIUS_HOME` paths, JSON state, item helpers, run log |
 | `json.blood` | JSON string builders and `std.json.Doc` readers |
 | `fault.blood` | `Fault`, terminal output, control-code stripping, file helpers |
@@ -155,8 +157,8 @@ a malformed message refused with `400`, `GET /ask` refused with `405`, an artifa
 `Content-Security-Policy: default-src 'none'`, `X-Content-Type-Options: nosniff` and the right MIME
 type, an unknown artifact as `404`, `https` links allowed and `http:`/`file:` links refused, and — because
 the phone build shows this page in a WebView — a viewport meta and a button that has a handler. Twenty-three
-checks, all passing. The same checks exist as unit tests on `caius.desktop.response_for`, which needs no
-socket, and `blood test` runs 28 of them.
+checks, all passing. The same messages are also answered by unit tests against `caius.desktop.response_for`,
+which needs no socket, and `blood test` runs 30 tests in all.
 
 This is **not** a replacement for the window measurement. `speed.yml` builds the real `caius-app` and
 times it on a virtual screen with `scripts/bench/desktop.py` (window shown, settled memory, idle
@@ -171,6 +173,7 @@ says as fenced data:
 ```sh
 ./caius-browse --policy                       # verdicts for every address spelling, needs no network
 ./caius-browse http://127.0.0.1:8799/page.html
+./caius-browse http://printer.local/status    # a name is resolved; a public name answering privately is refused
 ./caius-browse --agent http://127.0.0.1:8799/page.html   # an agent has to ask first: exit 2
 ```
 

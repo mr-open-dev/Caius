@@ -1,0 +1,33 @@
+name: Update locked dependencies
+
+# Run by hand on a branch. It updates the two crates that the licence and advisory check flags
+# (zbus has RUSTSEC-2026-0752, field-offset is yanked), then commits the lock file to that branch.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    name: Update zbus and field-offset
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ github.ref_name }}" }
+      - name: Update the two crates
+        working-directory: rust
+        run: |
+          cargo update -p zbus -p field-offset
+          git diff --stat -- Cargo.lock
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add rust/Cargo.lock
+          if git diff --cached --quiet; then
+            echo "Nothing to change."
+          else
+            git commit -m "Update zbus and field-offset (RUSTSEC-2026-0752, yanked field-offset)"
+            git push origin "HEAD:${{ github.ref_name }}"
+          fi

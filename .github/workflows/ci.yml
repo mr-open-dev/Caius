@@ -82,8 +82,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           trap 'echo "::error::Browser test step failed at: $BASH_COMMAND"' ERR
-          npm install --no-save playwright@1.66.1
-          npx playwright install --with-deps chromium
+          npm install --no-save playwright@1.66.1 > "$RUNNER_TEMP/npm-playwright.log" 2>&1
+          npx playwright install --with-deps chromium > "$RUNNER_TEMP/browser-install.log" 2>&1
           node tests/mock.mjs > "$RUNNER_TEMP/mock.log" 2>&1 &
           npx next start -p 3100 > "$RUNNER_TEMP/next.log" 2>&1 &
           # Starting the server can take over a minute on a busy runner; the log says why when it does not start.
@@ -95,6 +95,12 @@ jobs:
           mkdir -p shots
           SHOTS=shots node tests/e2e.mjs > "$RUNNER_TEMP/e2e.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Browser test failed" "$RUNNER_TEMP/e2e.log" 60; exit 1; }
           tail -n 5 "$RUNNER_TEMP/e2e.log"
+      - name: Show why the browser test failed
+        if: failure()
+        run: |
+          for f in "$RUNNER_TEMP"/npm-playwright.log "$RUNNER_TEMP"/browser-install.log "$RUNNER_TEMP"/next.log "$RUNNER_TEMP"/mock.log "$RUNNER_TEMP"/e2e.log; do
+            [ -s "$f" ] && python3 scripts/bench/annotate_log.py "Browser test log: $(basename "$f")" "$f" 60 || true
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: pictures, path: shots, if-no-files-found: ignore }

@@ -1,8 +1,10 @@
 name: Update locked dependencies
 
-# Run by hand on a branch. It updates the two crates that the licence and advisory check flags
+# Runs when .github/update-lock changes on a branch (or by hand on the default branch). It updates the two crates that the licence and advisory check flags
 # (zbus has RUSTSEC-2026-0752, field-offset is yanked), then commits the lock file to that branch.
 on:
+  push:
+    paths: [".github/update-lock"]
   workflow_dispatch:
 
 permissions:

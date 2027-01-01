@@ -1,0 +1,39 @@
+name: Diagnose saved providers
+
+on:
+  push:
+    paths: [".github/workflows/cookie-check.yml", "scripts/diag/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Saved providers and cookies
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: postgres, POSTGRES_DB: app_db }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/app_db
+      CAIUS_TEST: "1"
+      CAIUS_TEST_COMPOSIO: http://127.0.0.1:4010
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx drizzle-kit push
+      - name: Start the mock and the server
+        run: |
+          node tests/mock.mjs > "$RUNNER_TEMP/mock.log" 2>&1 &
+          npx next dev -p 3100 > "$RUNNER_TEMP/next.log" 2>&1 &
+          timeout 240 bash -c 'until curl -sf http://127.0.0.1:3100/api/health; do sleep 2; done' || { cat "$RUNNER_TEMP/next.log"; exit 1; }
+      - name: Run the check
+        run: bash scripts/diag/cookie-check.sh 2>&1 | tee "$RUNNER_TEMP/diag.txt"
+      - name: Show the result
+        if: always()
+        run: python3 scripts/bench/annotate_log.py "Cookie check" "$RUNNER_TEMP/diag.txt" 80 || true

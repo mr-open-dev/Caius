@@ -154,7 +154,7 @@ async fn on_computer(path: &str, body: Option<Value>) -> Result<Value, String> {
                 (b["format"].as_str().unwrap_or("").to_string(), text("base"), text("name"))
             };
             let kind = match format.as_str() {
-                "openai_chat" => "openai_compatible",
+                "openai_chat" | "openai_responses" => "openai_compatible",
                 "anthropic" => "anthropic",
                 _ => return Err("Not supported in the desktop app yet. Use OpenAI-compatible or Anthropic.".into()),
             };

@@ -36,4 +36,7 @@ jobs:
         run: bash scripts/diag/cookie-check.sh 2>&1 | tee "$RUNNER_TEMP/diag.txt"
       - name: Show the result
         if: always()
-        run: python3 scripts/bench/annotate_log.py "Cookie check" "$RUNNER_TEMP/diag.txt" 80 || true
+        run: |
+          python3 scripts/bench/annotate_log.py "Cookie check" "$RUNNER_TEMP/diag.txt" 80 || true
+          grep -n -A12 "cloud request failed" "$RUNNER_TEMP/next.log" > "$RUNNER_TEMP/server-errors.txt" || echo "no server error lines" > "$RUNNER_TEMP/server-errors.txt"
+          python3 scripts/bench/annotate_log.py "Server errors" "$RUNNER_TEMP/server-errors.txt" 80 || true

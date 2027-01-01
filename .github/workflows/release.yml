@@ -146,6 +146,43 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: "out-linux-${{ matrix.arch }}", path: out }
 
+  macos:
+    name: macOS ${{ matrix.arch }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Apple Silicon is cross-compiled on the Intel runner: Apple Silicon runners are often not available.
+          - { arch: x86_64, target: x86_64-apple-darwin, runner: macos-15-intel }
+          - { arch: aarch64, target: aarch64-apple-darwin, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      NAME: macos-${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: interface, path: rust/apps/caius-ui/dist }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: "${{ matrix.target }}" }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, key: release }
+      - name: Build the command line, the daemon and the app
+        run: |
+          # rust/rust-toolchain.toml pins its own toolchain, so the target must be added to that one too.
+          (cd rust && rustup target add "$TARGET" && cargo build --locked --release --target "$TARGET" -p caius-cli -p caiusd)
+          (cd rust/apps/caius-app && npx --yes @tauri-apps/cli@2 build --target "$TARGET" --bundles app)
+          mkdir -p out stage "$NAME"
+          cp "rust/target/$TARGET/release/"{caius,caiusd} stage/
+          cp stage/* rust/README.md "$NAME"/
+          tar czf "out/$NAME.tar.gz" "$NAME"
+          app=$(ls -d "rust/target/$TARGET/release/bundle/macos/"*.app)
+          ditto -c -k --keepParent "$app" "out/$NAME-app.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: "out-macos-${{ matrix.arch }}", path: out }
+
   linux-riscv64:
     name: Linux riscv64 (terminal version)
     needs: prepare
@@ -177,6 +214,30 @@ jobs:
           nfpm package -f packaging/linux/nfpm-cli.yaml -p rpm -t "out/$NAME.rpm"
       - uses: actions/upload-artifact@v4
         with: { name: out-linux-riscv64, path: out }
+
+  android-cli:
+    name: Android command line (arm64, for Termux)
+    needs: prepare
+    runs-on: ubuntu-24.04
+    env:
+      NAME: android-cli-aarch64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust, key: release }
+      - name: Build
+        working-directory: rust
+        run: |
+          rustup target add aarch64-linux-android
+          cargo install cargo-ndk --locked --version 4.1.2
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          cargo ndk -t arm64-v8a -P 26 build --locked --release -p caius-cli -p caiusd
+          mkdir -p "$GITHUB_WORKSPACE/out" "$GITHUB_WORKSPACE/stage" "$GITHUB_WORKSPACE/$NAME"
+          cp target/aarch64-linux-android/release/{caius,caiusd} "$GITHUB_WORKSPACE/stage/"
+          cp "$GITHUB_WORKSPACE"/stage/* README.md "$GITHUB_WORKSPACE/$NAME/"
+          cd "$GITHUB_WORKSPACE" && tar czf "out/$NAME.tar.gz" "$NAME"
+      - uses: actions/upload-artifact@v4
+        with: { name: out-android-cli, path: out }
 
   windows:
     name: Windows ${{ matrix.arch }}
@@ -256,7 +317,13 @@ jobs:
             export CAIUS_KEYSTORE_PASSWORD=testing-only CAIUS_KEY_ALIAS=test CAIUS_KEY_PASSWORD=testing-only
             keytool -genkeypair -keystore "$CAIUS_KEYSTORE" -storepass "$CAIUS_KEYSTORE_PASSWORD" -alias test -keyalg RSA -keysize 3072 -validity 30 -dname "CN=Caius test"
           fi
-          (cd android && gradle assembleRelease --console=plain)
+          # Maven Central sometimes answers "429 Too Many Requests"; wait and try again.
+          for attempt in 1 2 3 4; do
+            if (cd android && gradle assembleRelease --console=plain); then break; fi
+            [ "$attempt" -lt 4 ] || exit 1
+            echo "::warning::Gradle failed (attempt $attempt), most likely a Maven Central rate limit. Trying again in 90 s."
+            sleep 90
+          done
           mkdir out && cd android/app/build/outputs/apk/release
           cp app-arm64-v8a-release.apk "$GITHUB_WORKSPACE/out/aarch64-signed.apk"
           cp app-armeabi-v7a-release.apk "$GITHUB_WORKSPACE/out/armv7-signed.apk"
@@ -268,7 +335,7 @@ jobs:
 
   publish:
     name: Sign, check and publish
-    needs: [prepare, linux, linux-riscv64, windows, android]
+    needs: [prepare, linux, linux-riscv64, macos, windows, android, android-cli]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

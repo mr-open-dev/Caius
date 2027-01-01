@@ -1,6 +1,6 @@
 # Making a release
 
-`.github/workflows/release.yml` builds the 52 files in `packaging/assets.txt` and fails if one is missing or extra.
+`.github/workflows/release.yml` builds the 62 files in `packaging/assets.txt` (Linux, Windows, Android, and macOS for Intel and Apple Silicon: a command-line archive and an app zip each) and fails if one is missing or extra.
 
 **Try it first.** Actions → Release → Run workflow. It builds everything, signs with keys made for that run, and publishes nothing. Download the result under *Artifacts → release*. It also pushes test container images to `ghcr.io`.
 

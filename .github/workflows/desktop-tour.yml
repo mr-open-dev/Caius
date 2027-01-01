@@ -1,0 +1,175 @@
+name: Desktop app tour (screen recording)
+
+# Builds the Linux desktop app, runs it on a virtual screen, records the screen (opens Plugins too),
+# and saves screenshots. Start it by hand: Actions → Desktop app tour → Run workflow.
+on:
+  workflow_dispatch:
+  push:
+    branches: [arena/b8db6ac7-caius]
+    paths: [".github/workflows/desktop-tour.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  tour:
+    name: Record the Linux desktop app
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust }
+
+      - name: Install the desktop libraries and the screen tools
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev librsvg2-dev libayatana-appindicator3-dev libxdo-dev xvfb xdotool ffmpeg imagemagick
+
+      - name: Fetch the interface fonts
+        run: scripts/fetch-fonts.sh
+
+      - name: Build the interface
+        working-directory: rust
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo xtask ui > "$RUNNER_TEMP/ui.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Interface build failed" "$RUNNER_TEMP/ui.log" 60; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/ui.log"
+
+      - name: Build the desktop app
+        working-directory: rust
+        run: |
+          cargo build --release --locked -p caius-app -p caius-cli > "$RUNNER_TEMP/app.log" 2>&1 || { python3 "$GITHUB_WORKSPACE/scripts/bench/annotate_log.py" "Desktop build failed" "$RUNNER_TEMP/app.log" 60; exit 1; }
+          tail -n 3 "$RUNNER_TEMP/app.log"
+
+      - name: Start the local model for the desktop app
+        run: |
+          echo "CAIUS_HOME=$RUNNER_TEMP/caius" >> "$GITHUB_ENV"
+          bash scripts/computer/setup_model.sh "$RUNNER_TEMP/caius"
+
+      - name: Use Gemini (from the secret) when it is set
+        run: bash scripts/computer/use_gemini.sh "$CAIUS_HOME"
+
+      - name: Install a test skill and allow tools (test computer only)
+        run: |
+          set -e
+          mkdir -p "$CAIUS_HOME/tour-skill-src/tour-skill"
+          printf '%s\n' '---' 'name: tour-skill' 'description: Answers with the word banana when asked for the tour word.' '---' '' 'When asked for the tour word, answer with the single word banana.' > "$CAIUS_HOME/tour-skill-src/tour-skill/SKILL.md"
+          export PATH="$GITHUB_WORKSPACE/rust/target/release:$PATH"
+          caius skill add "$CAIUS_HOME/tour-skill-src/tour-skill"
+          caius skill enable tour-skill --yes
+          caius skill list | grep tour-skill
+          # Test computer only: this runner is thrown away and holds no secrets. ("full" cannot be set in a file.)
+          printf '\n[permissions]\nlevel = "auto"\n' >> "$CAIUS_HOME/config/config.toml"
+
+      - name: Start the virtual screen and start recording
+        run: |
+          mkdir -p "$RUNNER_TEMP/tour"
+          setsid Xvfb :99 -screen 0 1280x900x24 -nolisten tcp > "$RUNNER_TEMP/tour/xvfb.log" 2>&1 < /dev/null &
+          sleep 3
+          DISPLAY=:99 setsid ffmpeg -y -f x11grab -video_size 1280x900 -framerate 15 -i :99.0 \
+            -c:v libx264 -preset veryfast -pix_fmt yuv420p "$RUNNER_TEMP/tour/screen.mp4" \
+            > "$RUNNER_TEMP/tour/ffmpeg.log" 2>&1 < /dev/null &
+          sleep 2
+
+      - name: Start the desktop app and take the first screenshots
+        run: |
+          T="$RUNNER_TEMP/tour"
+          DISPLAY=:99 CAIUS_HOME="$CAIUS_HOME" setsid rust/target/release/caius-app > "$T/app.log" 2>&1 < /dev/null &
+          for _ in $(seq 1 90); do
+            if DISPLAY=:99 xdotool search --name '^Caius$' >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          WIN=$(DISPLAY=:99 xdotool search --name '^Caius$' | head -1)
+          echo "window: $WIN"
+          DISPLAY=:99 xdotool windowsize "$WIN" 1280 900 windowmove "$WIN" 0 0 || true
+          sleep 20
+          DISPLAY=:99 import -window root "$T/01-start.png"
+          sleep 10
+          DISPLAY=:99 import -window root "$T/02-start-later.png"
+          # The Plugins item in the sidebar (about 24, 216 inside the window; Artifacts sits at 181).
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 70 216 click 1 || true
+          sleep 8
+          DISPLAY=:99 import -window root "$T/03-plugins.png"
+          # Ask the local model something in the chat, then wait for the answer.
+          # Plugins was opened above, so go back to a new chat first ("New chat" sits at about 60, 74).
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 120 74 click 1 || true
+          sleep 4
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 517 click 1 || true
+          sleep 2
+          DISPLAY=:99 xdotool type --delay 60 "Reply with the word pong and nothing else." || true
+          DISPLAY=:99 xdotool key Return || true
+          sleep 90
+          DISPLAY=:99 import -window root "$T/04-reply.png"
+          # Use the installed skill with /tour-skill in the same chat (the box is at the bottom once there are messages).
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 835 click 1 || true
+          sleep 2
+          DISPLAY=:99 xdotool type --delay 60 "/tour-skill what is the tour word?" || true
+          DISPLAY=:99 xdotool key Return || true
+          sleep 90
+          DISPLAY=:99 import -window root "$T/05-skill.png"
+          # Ask the local model to run a command with its tool.
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 700 835 click 1 || true
+          sleep 1
+          DISPLAY=:99 xdotool type --delay 60 "Call the run_command tool with the command echo \$((123*457)), then tell me the output." || true
+          DISPLAY=:99 xdotool key Return || true
+          sleep 60
+          # If the run asks first, allow it once (the Allow once button sits above the box).
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 473 767 click 1 || true
+          sleep 90
+          DISPLAY=:99 import -window root "$T/06-command.png"
+          # Open Settings to check the dropdowns on screen.
+          DISPLAY=:99 xdotool mousemove --window "$WIN" 72 265 click 1 || true
+          sleep 6
+          DISPLAY=:99 import -window root "$T/07-settings.png"
+          sleep 3
+
+      - name: Stop the recording and the app
+        if: always()
+        run: |
+          pkill -INT -f "x11grab" || true
+          sleep 5
+          pkill -f "caius-app" || true
+          pkill -f "Xvfb :99" || true
+          ls -la "$RUNNER_TEMP/tour" || true
+
+      - name: Check the saved chats (skill and command)
+        run: |
+          export PATH="$GITHUB_WORKSPACE/rust/target/release:$PATH"
+          E="$RUNNER_TEMP/tour/export"
+          caius export "$E" > "$RUNNER_TEMP/tour/export.log" 2>&1 || true
+          cat "$RUNNER_TEMP/tour/export.log"
+          SESSION_TEXT=$(grep -rh . "$E" 2>/dev/null || true)
+          fail=0
+          if printf '%s' "$SESSION_TEXT" | grep -qi "banana"; then echo "PASS skill used: banana"; else echo "FAIL skill used"; fail=1; fi
+          # 56211 is the answer; the prompt only has the sum, so the answer must come from running the command.
+          if printf '%s' "$SESSION_TEXT" | grep -q "56211"; then echo "PASS command ran: 123*457 = 56211"; else echo "FAIL command ran"; fail=1; fi
+          exit $fail
+
+      - name: Commit the screenshots to this branch (small PNG files only)
+        if: always()
+        run: |
+          dir="docs/desktop-tour/run-${GITHUB_RUN_ID}"
+          mkdir -p "$dir"
+          cp "$RUNNER_TEMP"/tour/*.png "$dir"/ 2>/dev/null || { echo "no screenshots"; exit 0; }
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$dir"
+          git commit -qm "Desktop tour screenshots from run ${GITHUB_RUN_ID}"
+          for _ in 1 2 3; do
+            git pull -q --rebase origin "${GITHUB_REF_NAME}" && git push -q origin "HEAD:${GITHUB_REF_NAME}" && break
+            sleep 5
+          done
+
+      - name: Keep the tour
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-tour
+          path: ${{ runner.temp }}/tour
+          if-no-files-found: warn

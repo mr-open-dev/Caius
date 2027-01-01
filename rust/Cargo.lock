@@ -834,14 +834,16 @@ dependencies = [
 
 [[package]]
 name = "caius-agent"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
  "blake3",
  "caius-composio",
  "caius-config",
+ "caius-handoff",
  "caius-index",
+ "caius-map",
  "caius-mcp",
  "caius-memory",
  "caius-policy",
@@ -871,7 +873,7 @@ dependencies = [
 
 [[package]]
 name = "caius-android"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "caius-client",
@@ -891,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "caius-app"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "caius-client",
@@ -908,7 +910,7 @@ dependencies = [
 
 [[package]]
 name = "caius-cli"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -932,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "caius-client"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "caius-config",
@@ -946,7 +948,7 @@ dependencies = [
 
 [[package]]
 name = "caius-composio"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "caius-protocol",
@@ -962,7 +964,7 @@ dependencies = [
 
 [[package]]
 name = "caius-config"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "caius-types",
  "directories",
@@ -977,8 +979,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "caius-handoff"
+version = "0.1.2"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "caius-index"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake3",
  "caius-types",
@@ -995,15 +1004,24 @@ dependencies = [
 
 [[package]]
 name = "caius-link"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "serde_json",
  "sha2 0.10.9",
 ]
 
 [[package]]
+name = "caius-map"
+version = "0.1.2"
+dependencies = [
+ "ignore",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "caius-mcp"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake3",
  "caius-types",
@@ -1017,7 +1035,7 @@ dependencies = [
 
 [[package]]
 name = "caius-memory"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "caius-store",
  "caius-types",
@@ -1028,7 +1046,7 @@ dependencies = [
 
 [[package]]
 name = "caius-policy"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "caius-types",
  "proptest",
@@ -1037,7 +1055,7 @@ dependencies = [
 
 [[package]]
 name = "caius-protocol"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "caius-types",
  "proptest",
@@ -1047,7 +1065,7 @@ dependencies = [
 
 [[package]]
 name = "caius-provider"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "caius-config",
@@ -1067,7 +1085,7 @@ dependencies = [
 
 [[package]]
 name = "caius-remote"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -1083,7 +1101,7 @@ dependencies = [
 
 [[package]]
 name = "caius-sandbox"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "landlock",
  "nix 0.32.0",
@@ -1092,7 +1110,7 @@ dependencies = [
 
 [[package]]
 name = "caius-scheduler"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "croner",
  "jiff",
@@ -1101,7 +1119,7 @@ dependencies = [
 
 [[package]]
 name = "caius-server"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "aes-gcm 0.10.3",
  "caius-composio",
@@ -1120,7 +1138,7 @@ dependencies = [
 
 [[package]]
 name = "caius-skills"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake3",
  "serde",
@@ -1131,7 +1149,7 @@ dependencies = [
 
 [[package]]
 name = "caius-store"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "blake3",
  "caius-types",
@@ -1144,7 +1162,7 @@ dependencies = [
 
 [[package]]
 name = "caius-testkit"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "caius-provider",
@@ -1156,7 +1174,7 @@ dependencies = [
 
 [[package]]
 name = "caius-tools"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -1185,7 +1203,7 @@ dependencies = [
 
 [[package]]
 name = "caius-types"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "jiff",
  "regex",
@@ -1196,7 +1214,7 @@ dependencies = [
 
 [[package]]
 name = "caius-ui"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "async-trait",
  "caius-composio",
@@ -1218,7 +1236,7 @@ dependencies = [
 
 [[package]]
 name = "caius-wire"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "caius-types",
  "serde",
@@ -1227,7 +1245,7 @@ dependencies = [
 
 [[package]]
 name = "caiusd"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "axum",
@@ -1990,7 +2008,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c54e03a951783e8b327515db3f2a2fd0e3bed362a96b066f341ce66ed49b4ead"
 dependencies = [
  "data-encoding",
- "syn 3.0.10",
+ "syn 1.0.109",
 ]
 
 [[package]]
@@ -2525,9 +2543,9 @@ checksum = "64cd1e32ddd350061ae6edb1b082d7c54915b5c672c389143b9a63403a109f24"
 
 [[package]]
 name = "field-offset"
-version = "0.3.7"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b0a5cff589680ff103df1735af675a35ebc6c8cf4e380414febcd1d08c7e26a"
+checksum = "ad8997c5852f91b33ca373ba3682ce7bb3f17e42f92b801a138cd9ecec0b596c"
 dependencies = [
  "memoffset",
 ]
@@ -3301,9 +3319,9 @@ checksum = "c9356095b4b41197bba32173600e1582792cda618f65d12f68e2e77d273413c5"
 
 [[package]]
 name = "html2text"
-version = "0.17.4"
+version = "0.17.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31e981cc9b710410461bf2e474b54da9ccb2fa3212936295bc5c02cb09f3d3f2"
+checksum = "0f3163dcfdfbd94689e3f46467161393278c669ee346dc395ef289b4d0e6147b"
 dependencies = [
  "html5ever",
  "tendril",
@@ -10057,7 +10075,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "anyhow",
  "wasm-bindgen-cli-support",
@@ -10094,9 +10112,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.0"
+version = "5.19.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+checksum = "02fe17943936ef422f1e867126531aff27e0380c0d7e4485deb083601536085b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -10140,9 +10158,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.0"
+version = "5.19.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+checksum = "3d49a8f2c32a21402df58d0ac294716baf057c957baddef07664074211a2c7cf"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -10281,9 +10299,9 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
 name = "zvariant"
-version = "5.15.1"
+version = "5.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80bf6d6cd6a4b601acb64cfb8284cdc643fcfa75ef26ae3c46ec8aa4e8a1fbb7"
+checksum = "e00fd8728c81d48b67a05acc60dae50faeefd3e22affd54593d1012f6d766346"
 dependencies = [
  "endi",
  "enumflags2",
@@ -10309,9 +10327,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant_utils"
-version = "4.2.0"
+version = "4.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bad0294361a320b694a328460dc73add56c306150f5cb6bfafc44446120008a3"
+checksum = "4ffb822eb6f6c1e6270fb5b36ed350e44ac6ae864ac333f9e055d72007b507da"
 dependencies = [
  "proc-macro2",
  "quote",

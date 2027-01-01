@@ -18,6 +18,7 @@ mod gallery;
 mod icons;
 mod library;
 mod live;
+mod memory;
 mod omni;
 mod pages;
 mod plugins;
@@ -221,7 +222,7 @@ impl App {
             Some("dark") => Theme::Dark,
             _ => Theme::System,
         };
-        let name = bridge::recall("name").unwrap_or_else(|| if bridge::desktop() { "You" } else { "" }.into());
+        let name = bridge::recall("name").unwrap_or_default();
         let prefs = prefs::Prefs::load();
         App {
             page: RwSignal::new(Page::Chat),
@@ -723,7 +724,8 @@ fn Root() -> impl IntoView {
             {move || match app.page.get() {
                 Page::Chat => view! { <chat::Chat/> }.into_any(),
                 Page::Settings => view! { <settings::Home/> }.into_any(),
-                Page::Account | Page::Providers if bridge::web() => view! { <account::Account/> }.into_any(),
+                Page::Account if bridge::web() => view! { <account::Account/> }.into_any(),
+                Page::Providers => view! { <account::Account/> }.into_any(),
                 Page::Account => view! { <settings::Account/> }.into_any(),
                 Page::Library => view! { <library::Library/> }.into_any(),
                 Page::Appearance => view! { <settings::Appearance/> }.into_any(),
@@ -733,8 +735,8 @@ fn Root() -> impl IntoView {
                 Page::Wellbeing => view! { <settings::Wellbeing/> }.into_any(),
                 Page::Code => view! { <settings::Code/> }.into_any(),
                 Page::Projects => view! { <projects::Projects/> }.into_any(),
-                Page::Plugins if bridge::web() => view! { <connect::Plugins/> }.into_any(),
-                Page::Plugins => view! { <plugins::Plugins/> }.into_any(),
+                Page::Plugins => view! { <connect::Plugins/> }.into_any(),
+                Page::Memory => view! { <memory::Memory/> }.into_any(),
                 p => view! { <pages::Data page=p/> }.into_any(),
             }}
             <Show when=move || app.menu.get() == Menu::Search><shell::Search/></Show>

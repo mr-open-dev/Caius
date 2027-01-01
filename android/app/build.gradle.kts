@@ -22,7 +22,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("CAIUS_VERSION_CODE") ?: "1").toInt()
-        versionName = System.getenv("CAIUS_VERSION") ?: "0.1.0"
+        versionName = System.getenv("CAIUS_VERSION") ?: "0.1.2"
     }
     // One file per processor, and one that holds all of them.
     splits.abi {

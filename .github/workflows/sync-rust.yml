@@ -1,0 +1,43 @@
+# One-off: formats the Rust workspace and updates Cargo.lock after new crates were added,
+# then commits the result to the branch. Run it by hand with workflow_dispatch.
+name: Sync Rust formatting and lockfile
+
+on:
+  workflow_dispatch:
+  push:
+    paths: [".github/workflows/sync-rust.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - run: rustup toolchain install stable --profile minimal -c rustfmt
+      # Security upgrades: RUSTSEC-2026-0736 (html2text, fixed in 0.17.5) and RUSTSEC-2026-0740 and 0741 (zbus 5.19.2, zvariant 5.15.2).
+      - run: cargo update -p html2text --precise 0.17.5
+        working-directory: rust
+      - run: cargo update -p zbus --precise 5.19.2
+        working-directory: rust
+      - run: cargo update -p zvariant --precise 5.15.2
+        working-directory: rust
+      - run: cargo fmt --all
+        working-directory: rust
+      - run: cargo fmt --all
+        working-directory: browser
+      - run: cargo metadata --format-version 1 >/dev/null
+        working-directory: rust
+      - run: cargo metadata --format-version 1 >/dev/null
+        working-directory: browser
+      - name: Commit the changes
+        run: |
+          if git diff --quiet; then echo "nothing to change"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Format and update Cargo.lock for the new crates"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+# Run again: formats the browser crates.

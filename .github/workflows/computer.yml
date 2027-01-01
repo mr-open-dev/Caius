@@ -1,0 +1,57 @@
+# A Caius computer that runs on GitHub, with a local model, and waits to be paired.
+# The pairing codes are printed as notices in this run. The repository is public, so anyone can
+# read them: a code works once, expires in five minutes, and grants only view and chat.
+name: Caius computer
+
+on:
+  # Runs when this file changes on the branch, so it works before it reaches the default branch.
+  push:
+    branches: [arena/b8db6ac7-caius]
+    paths: [".github/workflows/computer.yml", "scripts/computer/**"]
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: "How long the computer stays open for pairing (max 240)"
+        default: "180"
+        required: false
+
+# No token is given to the job, so nothing paired with the computer can use the repository.
+permissions: {}
+
+concurrency:
+  group: caius-computer
+  cancel-in-progress: true
+
+jobs:
+  computer:
+    name: Caius computer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 280
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust }
+      - name: Where Caius keeps its files
+        run: echo "CAIUS_HOME=$RUNNER_TEMP/caius" >> "$GITHUB_ENV"
+      - name: Build the daemon and the command line
+        working-directory: rust
+        run: cargo build --release --locked -p caiusd -p caius-cli
+      - name: Start the local model
+        run: bash scripts/computer/setup_model.sh "$CAIUS_HOME"
+      - name: Pairing codes
+        env:
+          MINUTES: ${{ inputs.minutes }}
+        run: |
+          MINUTES="${MINUTES:-180}"
+          if [ "$MINUTES" -gt 240 ] 2>/dev/null; then MINUTES=240; fi
+          export PATH="$GITHUB_WORKSPACE/rust/target/release:$PATH"
+          echo "Caius computer is open for $MINUTES minutes. Model: qwen2.5-1.5b-instruct (local)."
+          python3 scripts/computer/pair_loop.py "$MINUTES" "view,chat"
+      - name: Stop the computer
+        if: always()
+        run: |
+          caius device list >/dev/null 2>&1 || true
+          if [ -f "$CAIUS_HOME/llama.pid" ]; then kill "$(cat "$CAIUS_HOME/llama.pid")" || true; fi
+          echo "Stopped."

@@ -3,6 +3,18 @@ use crate::{ModelRequest, Turn, call_names};
 use caius_types::{Block, Role};
 use serde_json::{Value, json};
 
+/// Gemini's OpenAI-compatible API sends a `thought_signature` with each tool call and rejects the
+/// next request when it is not sent back. The stream keeps it after this marker in the tool-call id.
+pub(crate) const SIG: &str = "#ts=";
+
+/// The id without the signature, and the signature if there is one.
+pub(crate) fn split_sig(id: &str) -> (&str, Option<&str>) {
+    match id.split_once(SIG) {
+        Some((base, sig)) => (base, Some(sig)),
+        None => (id, None),
+    }
+}
+
 fn text_of(b: &Block) -> Option<&str> {
     match b {
         Block::Text { text } | Block::Context { text } | Block::Summary { text, .. } => Some(text),
@@ -84,7 +96,7 @@ pub fn openai(r: &ModelRequest) -> Value {
     for t in &r.turns {
         for b in &t.blocks {
             if let Block::ToolResult { id, content, .. } = b {
-                msgs.push(json!({"role":"tool","tool_call_id":id,"content":content}));
+                msgs.push(json!({"role":"tool","tool_call_id":split_sig(id).0,"content":content}));
             }
         }
         let text = joined(t);
@@ -94,7 +106,13 @@ pub fn openai(r: &ModelRequest) -> Value {
                 .iter()
                 .filter_map(|b| {
                     if let Block::ToolUse { id, name, input } = b {
-                        Some(json!({"id":id,"type":"function","function":{"name":name,"arguments":input.to_string()}}))
+                        let (base, sig) = split_sig(id);
+                        let f = json!({"name":name,"arguments":input.to_string()});
+                        let mut call = json!({"id":base,"type":"function","function":f});
+                        if let Some(sig) = sig {
+                            call["extra_content"] = json!({"google":{"thought_signature":sig}});
+                        }
+                        Some(call)
                     } else {
                         None
                     }
@@ -183,4 +201,15 @@ pub fn ollama(r: &ModelRequest, num_ctx: Option<u32>) -> Value {
         body["tools"] = functions(r);
     }
     body
+}
+
+#[cfg(test)]
+mod sig_tests {
+    use super::split_sig;
+
+    #[test]
+    fn the_signature_is_split_from_the_id() {
+        assert_eq!(split_sig("call_1#ts=ab/c+d="), ("call_1", Some("ab/c+d=")));
+        assert_eq!(split_sig("call_1"), ("call_1", None));
+    }
 }

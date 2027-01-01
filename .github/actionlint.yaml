@@ -1,3 +1,4 @@
 self-hosted-runner:
   labels:
-    - windows-11-arm # Newer than this version of actionlint; hosted by GitHub.
+    - macos-15-intel
+    - windows-11-arm

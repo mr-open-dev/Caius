@@ -345,6 +345,12 @@ impl Engine {
         };
         run.go(RunState::Working);
         let r = run.main(&text).await;
+        // A run that ends at a limit leaves a handoff for the next AI, whoever makes it.
+        let stopped = match &r {
+            Err(Stop::Limit(m)) => Some(m.clone()),
+            Err(Stop::Failed(EngineError::Provider(e))) => crate::auto_handoff::hard_stop(e),
+            _ => None,
+        };
         let (state, reason, mut detail) = match r {
             Ok(()) => (RunState::Done, StopReason::Done, String::new()),
             Err(Stop::PlanOnly) => (RunState::Done, StopReason::PlanOnly, "Plan only; nothing was changed.".into()),
@@ -366,6 +372,12 @@ impl Engine {
         let (report, items) = run.report().await;
         if !report.is_empty() {
             detail = format!("{detail}{}{report}", if detail.is_empty() { "" } else { "\n" });
+        }
+        if let Some(why) = stopped.filter(|_| run.session.cwd.is_some() && !run.session.incognito) {
+            match run.auto_handoff(&why, &items) {
+                Ok(f) => run.notice(format!("Wrote {} so that the next AI can go on from here.", f.display())),
+                Err(e) => run.notice(format!("The handoff could not be written: {e}")),
+            }
         }
         if state == RunState::Done {
             run.go(RunState::Verifying);
@@ -611,8 +623,9 @@ impl Run {
         let mut v: Vec<ToolSpec> = vec![];
         for t in &self.builtins {
             let s = t.spec();
-            // Chat mode has no folder, so only web tools make sense there.
-            if self.session.mode == Mode::Code || s.name.starts_with("web_") {
+            // Chat mode has no project folder. It gets web tools and shell commands; a command runs in
+            // the chat's own scratch folder and still asks for permission under the usual rules.
+            if self.session.mode == Mode::Code || s.name.starts_with("web_") || s.name == "run_command" {
                 v.push(s);
             }
         }

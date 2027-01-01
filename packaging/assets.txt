@@ -36,6 +36,14 @@ linux-x86_64.rpm
 linux-x86_64.rpm.asc
 linux-x86_64.tar.gz
 linux-x86_64.tar.gz.asc
+macos-aarch64.tar.gz
+macos-aarch64.tar.gz.asc
+macos-aarch64-app.zip
+macos-aarch64-app.zip.asc
+macos-x86_64.tar.gz
+macos-x86_64.tar.gz.asc
+macos-x86_64-app.zip
+macos-x86_64-app.zip.asc
 windows-arm64-portable.zip
 windows-arm64-symbols.zip
 windows-arm64.msi
@@ -50,3 +58,5 @@ aarch64-signed.apk
 armv7-signed.apk
 universal-signed.apk
 x86_64-signed.apk
+android-cli-aarch64.tar.gz
+android-cli-aarch64.tar.gz.asc

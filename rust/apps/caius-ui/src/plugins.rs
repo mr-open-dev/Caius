@@ -839,6 +839,8 @@ pub fn Quick() -> impl IntoView {
 }
 
 #[component]
+// Not used by the router any more: Plugins now opens the same page as the web version (connect::Plugins).
+#[allow(dead_code)]
 pub fn Plugins() -> impl IntoView {
     let app = expect_context::<App>();
     let p = app.plug;

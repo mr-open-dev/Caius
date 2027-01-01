@@ -110,7 +110,7 @@ pub fn Sidebar() -> impl IntoView {
                     <Icon name="search"/><span class="text">"Search"</span>
                 </button>
                 {nav(|p| p == Page::Projects, Page::Projects, "folder", "Projects")}
-                {bridge::web().then(|| nav(|p| p == Page::Library, Page::Library, "cards", "Artifacts"))}
+                {nav(|p| p == Page::Library, Page::Library, "cards", "Artifacts")}
                 {nav(|p| p == Page::Plugins, Page::Plugins, "plugin", "Plugins")}
                 <hr/>
                 {nav(Page::is_setting, Page::Settings, "gear", "Settings")}

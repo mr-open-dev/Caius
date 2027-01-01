@@ -22,3 +22,4 @@ android/local.properties
 
 # npm package output (made by npm/scripts/assemble.sh)
 npm/out/
+__pycache__/

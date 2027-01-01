@@ -1,0 +1,63 @@
+# Starts a Caius computer with the local model and runs every check in scripts/computer/selftest.py.
+# The results are on the run's summary page. It needs no pairing and holds no secrets.
+name: Caius computer checks
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [arena/b8db6ac7-caius]
+    paths: [".github/workflows/computer-test.yml", "scripts/computer/**", "rust/crates/caius-skills/**"]
+
+permissions: {}
+
+concurrency:
+  group: caius-computer-test
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Caius computer checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust }
+      - name: Where Caius keeps its files
+        run: echo "CAIUS_HOME=$RUNNER_TEMP/caius" >> "$GITHUB_ENV"
+      - name: Build the daemon and the command line
+        working-directory: rust
+        run: cargo build --release --locked -p caiusd -p caius-cli
+      - name: Start the local model
+        run: bash scripts/computer/setup_model.sh "$CAIUS_HOME"
+      - name: Use Gemini (from the secret) when it is set
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: bash scripts/computer/use_gemini.sh "$CAIUS_HOME"
+      - name: Check the Gemini key (prints only the status)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          [ -n "$GEMINI_API_KEY" ] || { echo "no GEMINI_API_KEY secret"; exit 0; }
+          code=$(curl -s -o "$RUNNER_TEMP/gemini.json" -w '%{http_code}' \
+            -H "Authorization: Bearer $GEMINI_API_KEY" -H 'Content-Type: application/json' \
+            -d '{"model":"gemini-3.5-flash-lite","messages":[{"role":"user","content":"Reply with pong."}]}' \
+            https://generativelanguage.googleapis.com/v1beta/openai/chat/completions)
+          body=$(python3 scripts/computer/gemini_status.py "$RUNNER_TEMP/gemini.json" "$GEMINI_API_KEY")
+          echo "::notice title=Gemini check::HTTP $code: $body"
+      - name: Allow the test to use tools
+        run: |
+          # Test computer only: this runner is thrown away and holds no secrets.
+          printf '\n[permissions]\nlevel = "full"\n' >> "$CAIUS_HOME/config/config.toml"
+          # The checks fetch one address, example.com, without someone to answer a prompt. Outbound
+          # requests need an exact address in a rule, so a wildcard does not count.
+          printf '\n[[permissions.rules]]\neffect = "allow"\ntool = "web_fetch"\nmatch = "https://example.com"\n' >> "$CAIUS_HOME/config/config.toml"
+      - name: Run the checks
+        run: |
+          echo "$GITHUB_WORKSPACE/rust/target/release" >> "$GITHUB_PATH"
+          export PATH="$GITHUB_WORKSPACE/rust/target/release:$PATH"
+          python3 scripts/computer/selftest.py "$RUNNER_TEMP/caius-work"

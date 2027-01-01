@@ -89,7 +89,7 @@ input[type="checkbox"] { accent-color: var(--accent); width: 17px; height: 17px;
 .host { position: relative; } .user { padding-top: 7px; }
 .who { display: flex; align-items: center; gap: 9px; max-width: 218px; padding: 4px 9px 4px 6px; border: 0; border-radius: 9px; background: none; } .who:hover { background: var(--tile-hover); } .who .ico { width: 15px; height: 15px; }
 .face { width: 27px; height: 27px; flex: none; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line); background: var(--face); color: var(--face-ink); font-weight: 600; font-size: 12.5px; }
-.rail .side { width: 54px; } .rail .side .text, .rail .side .logo, .rail .recent > *, .rail .who .ico { display: none; } .rail .side-top { justify-content: center; padding: 0; } .rail .nav { justify-content: center; padding: 0; } .rail .who { padding: 4px; }
+.rail .side { width: 54px; } .rail .side .text, .rail .side .logo, .rail .recent > *, .rail .who .ico { display: none; } .rail .side .pop .text { display: revert; } .rail .side-top { justify-content: center; padding: 0; } .rail .nav { justify-content: center; padding: 0; } .rail .who { padding: 4px; }
 
 /* Menus, dialogs and notes */
 .scrim { position: fixed; inset: 0; z-index: 30; }
@@ -353,3 +353,89 @@ a.btn { text-decoration: none; color: inherit; } a.btn.go { color: var(--on-acce
 .onboard { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center; margin: 18px auto 0; max-width: 440px; }
 .onboard p { width: 100%; margin: 0; color: var(--soft); }
 .onboard input { flex: 1; min-width: 180px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 22px; background: var(--tile); color: inherit; font: inherit; }
+
+/* Memory page */
+.mem-find { position: relative; display: block; }
+.mem-find .ico { position: absolute; left: 11px; top: 10px; width: 16px; height: 16px; color: var(--hint); }
+.mem-find .in { padding-left: 34px; }
+.mem-ib.on { background: var(--chosen); color: var(--accent-ink); }
+.pane .mem-find { margin-bottom: 16px; }
+/* Memory */
+.view:has(.mem) { overflow-y: auto; }
+.mem { width: min(720px, 100%); margin: 0 auto; padding: 30px 24px 90px; }
+.mem-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.mem-head h1 { font-size: 26px; }
+.mem-head .mem-find { width: 210px; }
+.mem-add { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 15px; background: var(--raise); }
+.mem-add:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.mem-add .in { flex: 1 1 220px; width: auto; border: 0; background: none; outline: none; font-size: 15px; }
+.mem-none { margin-top: 40px; text-align: center; color: var(--soft); }
+.mem-shelf { margin-top: 34px; }
+.mem-shelf > .soft { margin-top: 1px; font-size: 13px; }
+.mem-shelf ul { list-style: none; margin: 9px 0 0; padding: 0; }
+.fact { display: flex; align-items: flex-start; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.fact-body { flex: 1; min-width: 0; }
+.fact-text { font-size: 15.5px; line-height: 1.45; overflow-wrap: anywhere; }
+.fact-from { margin-top: 3px; font-size: 12.5px; color: var(--soft); }
+.fact-from i { display: inline-block; width: 3px; height: 3px; margin: 0 7px 3px; border-radius: 50%; background: var(--hint); }
+.fact-acts { display: flex; opacity: .55; transition: opacity .12s; }
+.fact:hover .fact-acts, .fact:focus-within .fact-acts { opacity: 1; }
+.fact-acts .ico { width: 16px; height: 16px; }
+.fact-acts .on .ico { fill: currentColor; }
+.mem-toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 16px; border-radius: 12px; background: var(--ink); color: var(--bg); box-shadow: var(--shade); }
+.mem-toast .btn { color: inherit; font-weight: 600; }
+.mem-toast .btn:hover { background: color-mix(in srgb, var(--bg) 18%, transparent) !important; }
+.mem { padding-top: 20px; }
+.fact-acts { opacity: 1; }
+.mem-toast { bottom: 76px; }
+.mem-head .mem-find { width: 150px; }
+
+/* Dropdowns: one look everywhere (chat permissions, settings, library versions, OmniRoute model).
+   The arrow is drawn here, so the browser's own arrow is hidden on every platform. */
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  color-scheme: light dark;
+  min-height: 34px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background-color: var(--raise);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 12px;
+  padding: 6px 30px 6px 11px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color .15s var(--ease), background-color .15s var(--ease);
+}
+select:hover { border-color: var(--soft); }
+select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+select:disabled { opacity: .5; cursor: not-allowed; }
+select option { background: var(--raise); color: var(--ink); }
+/* Compact ones inside a toolbar keep their look but get the same arrow and focus ring. */
+.meta select, .art-tools select { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='11' height='11' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 8px center; background-size: 11px; padding-right: 26px; }
+.meta select:hover, .art-tools select:hover { background-color: color-mix(in srgb, var(--tile-hover) 70%, var(--ink) 8%); }
+/* Settings rows draw their own arrow icon. */
+.choose select { background-image: none; border: 0; background-color: transparent; min-height: 32px; }
+.choose select:hover { background-color: var(--tile-hover); border: 0; }
+
+/* Tool rows in a chat, like Claude's: one quiet line in sentence case, a small status,
+   and the details folded away until they are opened. No heavy box, no monospace label. */
+details.tool { border: 0; background: none; margin: 4px 0; font-size: 14px; color: var(--soft); }
+details.tool summary { list-style: none; min-height: 30px; padding: 4px 8px 4px 2px; gap: 8px; border-radius: 8px; color: var(--soft); transition: background-color .15s var(--ease); }
+details.tool summary::-webkit-details-marker { display: none; }
+details.tool summary:hover { background: var(--tile-hover); }
+details.tool summary::after { content: ""; flex: none; width: 6px; height: 6px; margin-left: 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg) translateY(-2px); transition: transform .15s var(--ease); opacity: .7; }
+details.tool[open] summary::after { transform: rotate(225deg) translateY(-2px); }
+details.tool summary span:first-child { font-family: var(--sans); font-size: 14px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.tool summary .mono { font-family: var(--sans); }
+details.tool summary > span:last-of-type { font-size: 12.5px; color: var(--soft); flex: none; }
+details.tool .st-ok::before { content: "\2713\00a0"; }
+details.tool .st-err, details.tool .st-no { color: var(--danger); }
+details.tool pre { margin: 2px 0 8px 10px; padding: 10px 12px; border: 0; border-left: 2px solid var(--line); border-radius: 0 8px 8px 0; background: var(--tile); font-size: 12.5px; color: var(--ink); max-height: 260px; }
+
+/* Under the user's own message the row sits on the right, under the bubble, not on the left of the reply. */
+.msg-actions.you-acts { justify-content: flex-end; margin: 2px 0 12px; }
+/* Notices sit at the top right, so they never cover the model picker or the composer. */
+.toasts { top: 60px; bottom: auto; }

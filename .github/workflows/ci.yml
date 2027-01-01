@@ -99,7 +99,7 @@ jobs:
         if: failure()
         run: |
           for f in "$RUNNER_TEMP"/npm-playwright.log "$RUNNER_TEMP"/browser-install.log "$RUNNER_TEMP"/next.log "$RUNNER_TEMP"/mock.log "$RUNNER_TEMP"/e2e.log; do
-            [ -s "$f" ] && python3 scripts/bench/annotate_log.py "Browser test log: $(basename "$f")" "$f" 60 || true
+            if [ -s "$f" ]; then python3 scripts/bench/annotate_log.py "Browser test log: $(basename "$f")" "$f" 60; fi
           done
       - uses: actions/upload-artifact@v4
         if: always()

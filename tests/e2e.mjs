@@ -153,7 +153,7 @@ try {
       return s.artifacts.find((a) => a.name === "Clock")?.shared;
     })).jsonValue();
     const shared = await fetch(`${at}/a/${id}`);
-    assert.equal(shared.status, 200);
+    if (shared.status !== 200) throw new Error(`shared link ${at}/a/${id} answered ${shared.status}: ${await shared.text()}`);
     assert.match(shared.headers.get("content-security-policy"), /^sandbox allow-scripts/);
     await page.getByRole("button", { name: "Stop sharing" }).click();
     await page.getByRole("button", { name: "Share", exact: true }).waitFor();

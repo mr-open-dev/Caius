@@ -25,6 +25,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: rust }
+      - name: Build the server part
+        working-directory: rust
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo xtask server ../src/server
       - run: npm ci
       - run: npx drizzle-kit push
       - name: Start the mock and the server

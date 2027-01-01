@@ -107,8 +107,82 @@ pub async fn text(r: &Response) -> String {
     }
 }
 
-/// Ask this website's server.
+/// The desktop app: providers are kept by the Caius program on this computer. It stores keys,
+/// lists models and adds providers; switching single models and removing providers come later.
+async fn on_computer(path: &str, body: Option<Value>) -> Result<Value, String> {
+    use caius_protocol::ClientMsg;
+    use serde_json::json;
+    let b = body.unwrap_or(Value::Null);
+    let text = |k: &str| b[k].as_str().unwrap_or("").trim().to_string();
+    match path {
+        "me" => {
+            let list = bridge::ask(ClientMsg::ProviderList).await?;
+            let mut providers = vec![];
+            for p in list["providers"].as_array().cloned().unwrap_or_default() {
+                let name = p["name"].as_str().unwrap_or("").to_string();
+                let base = p["base_url"].as_str().unwrap_or("").to_string();
+                let kind = p["kind"].as_str().unwrap_or("");
+                let ids: Vec<String> = bridge::ask(ClientMsg::ProviderModels { name: name.clone() })
+                    .await
+                    .ok()
+                    .and_then(|v| serde_json::from_value(v).ok())
+                    .unwrap_or_default();
+                let models: Vec<Value> = ids
+                    .iter()
+                    .take(400)
+                    .enumerate()
+                    .map(|(i, id)| json!({"id": id, "context": 0, "thinks": false, "on": i < 3}))
+                    .collect();
+                let format = if kind == "anthropic" { "anthropic" } else { "openai_chat" };
+                let local = p["cost"].as_str().unwrap_or("").starts_with("free");
+                providers.push(json!({
+                    "id": name, "name": name, "format": format, "base": base,
+                    "local": local, "tail": "", "models": models,
+                }));
+            }
+            Ok(json!({ "providers": providers }))
+        }
+        "ai/add" => {
+            let key = text("key");
+            let (format, base, typed) = if b["auto"] == true {
+                let Some((n, f, base)) = wire::detect(&key) else {
+                    return Err("This key does not say which company made it. Choose the provider yourself.".into());
+                };
+                let format = serde_json::to_value(f).unwrap_or(Value::Null);
+                (format.as_str().unwrap_or("").to_string(), base.to_string(), n.to_string())
+            } else {
+                (b["format"].as_str().unwrap_or("").to_string(), text("base"), text("name"))
+            };
+            let kind = match format.as_str() {
+                "openai_chat" => "openai_compatible",
+                "anthropic" => "anthropic",
+                _ => return Err("Not supported in the desktop app yet. Use OpenAI-compatible or Anthropic.".into()),
+            };
+            if base.is_empty() {
+                return Err("Enter a base URL.".into());
+            }
+            let host = base.split("://").nth(1).unwrap_or("").split(['/', ':']).next().unwrap_or("").to_string();
+            let name = if typed.is_empty() { host } else { typed };
+            bridge::ask(ClientMsg::ProviderAdd {
+                name: name.clone(),
+                kind: kind.into(),
+                base_url: base,
+                key: (!key.is_empty()).then_some(key),
+                model: text("model"),
+            })
+            .await?;
+            Ok(json!({ "name": name }))
+        }
+        _ => Err("This is not available in the desktop app yet.".into()),
+    }
+}
+
+/// Ask this website's server. The desktop app has no such server: there the same calls go to the
+/// Caius program on this computer (see `on_computer`).
 pub async fn call(path: &str, body: Option<Value>) -> Result<Value, String> {
+    if bridge::desktop() {
+        return on_computer(path, body).await;
+    }
     let h = [("x-caius", "1".to_string()), ("content-type", "application/json".into())];
     let (method, raw) = (if body.is_some() { "POST" } else { "GET" }, body.map(|b| b.to_string()));
     let r = fetch(&format!("/api/cloud/{path}"), method, &h, raw.as_deref(), None).await.map_err(lost)?;
